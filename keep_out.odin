@@ -28,9 +28,15 @@ import "core:fmt"
 //     the nearest open side, or failing that an open door; over the brink,
 //     she is in the next room. Sent somewhere else on the way, she is turned
 //     round and sent out again, without the line again (keep_out_step).
+//   - **no ride from it**: RIDE there is refused (`ride` says `.Not_Now`,
+//     and `keep_out_holds` true, and the game words it), and a ride begun
+//     just before, whose turn
+//     carries the clock into the window, comes back at once
+//     (keep_out_ride_step), after which she is put out as above. A host
+//     never shows the kept room at the kept minutes from her own seat in it.
 //   - **the developer is let through**: TELEPORT, or the harness's `!room`,
 //     into a kept room takes her there and says so; she is not put out while
-//     she stays (`keep_out_let`).
+//     she stays (`keep_out_let`), and may ride from it.
 //
 // The window is minutes on the story clock, not a flag, on purpose: a flag
 // turning on is a change the clock stops at (clock.odin's `turn`), and a
@@ -59,6 +65,22 @@ kept_out :: proc(w: ^World, i: int) -> ^Keep_Out {
 		return &k
 	}
 	return nil
+}
+
+// Room `i` is kept from her now, and she has not been let into it.
+keep_out_holds :: proc(w: ^World, i: int) -> bool {
+	if kept_out(w, i) == nil do return false
+	return w.keep_out_let == "" || w.keep_out_let != w.scenes[i].name
+}
+
+// Riding from a room that has just been shut on her (a ride's own turn took
+// the clock into the window): she comes back. True if it ended the ride.
+// Once a frame while she rides (update), and the harness's run_on.
+keep_out_ride_step :: proc(w: ^World) -> bool {
+	if !riding(w) || w.ride.phase == .Coming || !w.ride.has_body do return false
+	if !keep_out_holds(w, w.ride.body_room) do return false
+	come_back(w)
+	return true
 }
 
 // The developer's way in (TELEPORT, `!room`): into room `i` whatever keeps

@@ -96,7 +96,8 @@ Ride_Outcome :: enum {
 	Started,
 	Unknown,  // no host by that name
 	Not_Here, // a host, but not in this room
-	Not_Now,  // here, but asleep, away, or ruled out by its condition
+	Not_Now,  // here, but asleep, away, or ruled out by its condition; or she is in a
+	          // room the story keeps her out of (keep_out_holds says which: keep_out.odin)
 	Already,  // riding already
 }
 
@@ -141,6 +142,12 @@ ride :: proc(w: ^World, name: string) -> Ride_Outcome {
 		if i >= 0 do break
 	}
 	if i < 0 do return outcome
+	// A room shut on her is one she is on her way out of: no sitting down in
+	// it to ride, or the host would show the room at the minutes the story
+	// will not (keep_out.odin; the game words it, as every outcome: it is
+	// Not_Now, and keep_out_holds tells the two apart, so no game's switch
+	// over the outcomes has a case to add).
+	if keep_out_holds(w, w.current) do return .Not_Now
 	h := &w.hosts[i]
 
 	p := &w.player

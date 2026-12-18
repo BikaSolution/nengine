@@ -291,3 +291,103 @@ node_done_does_what_playing_does_but_say_it :: proc(t: ^testing.T) {
 	testing.expect(t, !talking(&w))
 	testing.expect(t, !node_done(&w, "NO.SUCH.NODE"))
 }
+
+// Routing marks (Line_Mark): the writers' conditions for the code, out of
+// the lines as they are read and kept where code can find them.
+@(private = "file")
+MARKED :: `### A4.CALL · The shout
+> when: 02:32
+(The post. If she comes alone, at night, with nothing on paper:)
+OTTO: (Branch A) Miss! The bath house!
+OTTO: (Branch B) Miss! He won't wake!
+MOORE: (alive branch only, from the bar, quietly) He is telling it again.
+ADA: (passing Moore, if Ada is in the open, flat) The showers.
+(The bar. One lamp, and in the alive branch, Otto at the bar.)
+>> Go
+    ADA: (if P3 is held; and she says it to the case) His name was Pete.
+After, whichever: (Branch A) gone.
+
+### A4.OTHER · Not marked
+OTTO: (Branch A) Not this node's mark.
+`
+
+@(private = "file")
+MARKS := [?]Line_Mark {
+	{"A4.CALL", "The post. If she comes alone, at night, with nothing on paper:"},
+	{"A4.CALL", "Branch A"},
+	{"A4.CALL", "Branch B"},
+	{"A4.CALL", "alive branch only"},
+	{"A4.CALL", " Moore, if Ada is in the open"},
+	{"A4.CALL", ", and in the alive branch, Otto at the bar"},
+	{"A4.CALL", "if P3 is held; and she says it "},
+	{"A4.CALL", "never written"},
+	{"A9.GONE", "Branch A"},
+}
+
+@(test)
+routing_marks_are_taken_out_and_kept :: proc(t: ^testing.T) {
+	w: World
+	defer destroy_world(&w)
+	otto := Speaker{name = "Otto"}
+	moore := Speaker{name = "Moore"}
+	ada := Speaker{name = "Ada"}
+	speakers := [?]^Speaker{&otto, &moore, &ada}
+	w.speakers = speakers[:]
+	w.line_marks = MARKS[:]
+	testing.expect_value(t, parse_nodes(&w, MARKED), 2)
+	n, ok := node(&w, "A4.CALL")
+	testing.expect(t, ok)
+	// The whole first stage direction was a mark: the line goes.
+	testing.expect_value(t, len(n.lines), 5)
+	testing.expect_value(t, n.lines[0].text, "Miss! The bath house!")
+	testing.expect_value(t, n.lines[0].mark, "Branch A")
+	testing.expect(t, n.lines[0].who == &otto)
+	testing.expect_value(t, n.lines[1].text, "Miss! He won't wake!")
+	testing.expect_value(t, n.lines[2].text, "(from the bar, quietly) He is telling it again.")
+	testing.expect_value(t, n.lines[2].mark, "alive branch only")
+	testing.expect_value(t, n.lines[3].text, "(passing, flat) The showers.")
+	testing.expect_value(t, n.lines[4].text, "(The bar. One lamp.)")
+	testing.expect_value(t, n.choices[0].lines[0].text, "(to the case) His name was Pete.")
+	testing.expect_value(t, n.choices[0].lines[0].mark, "if P3 is held; and she says it ")
+	// By its mark, not its words.
+	testing.expect_value(t, node_line_marked(&w, "A4.CALL", "Branch B"), 1)
+	testing.expect_value(t, node_line_marked(&w, "A4.CALL", "Branch C"), -1)
+	testing.expect_value(t, node_line_marked(&w, "A9.GONE", "Branch A"), -1)
+	// Another node's lines keep the words: a mark is its node's only.
+	o, _ := node(&w, "A4.OTHER")
+	testing.expect_value(t, o.lines[0].text, "(Branch A) Not this node's mark.")
+	testing.expect_value(t, o.lines[0].mark, "")
+	// The two that marked nothing are listed, and only they.
+	faults := line_mark_faults(&w)
+	testing.expect_value(t, len(faults), 2)
+	if len(faults) == 2 {
+		testing.expect(t, strings.contains(faults[0], "never written"), faults[0])
+		testing.expect(t, strings.contains(faults[1], "no such node"), faults[1])
+	}
+	// Played, the line says what is left.
+	testing.expect(t, play_node(&w, "A4.CALL"))
+	testing.expect_value(t, w.node_talk.lines[0].text, "Miss! The bath house!")
+}
+
+@(test)
+unmark_tidies_the_stage_direction :: proc(t: ^testing.T) {
+	cases := [?]struct {
+		text, mark, want: string,
+		found:            bool,
+	} {
+		{"(Branch A) Miss.", "Branch A", "Miss.", true},
+		{"(alive branch only, from the bar) He", "alive branch only", "(from the bar) He", true},
+		{"(if P2, are held; and she says it to the case) Peter.", "if P2, are held; and she says it ", "(to the case) Peter.", true},
+		{"(Branch B: nothing, and the tent is lit.)", "Branch B", "(nothing, and the tent is lit.)", true},
+		{"(coming out at five, to Sam if she is on the path, and only if) Miss.", ", to Sam if she is on the path, and only if", "(coming out at five) Miss.", true},
+		{"A card (the late Mr G., in the branch where he died) said.", " (the late Mr G., in the branch where he died)", "A card said.", true},
+		{"Nothing to take.", "Branch A", "Nothing to take.", false},
+		{"(Branch A)", "Branch A", "", true},
+		{"Words (Branch A)", "Branch A", "Words", true},
+		{"(Branch A)", "", "(Branch A)", false},
+	}
+	for c in cases {
+		got, found := unmark(c.text, c.mark)
+		testing.expectf(t, got == c.want && found == c.found, "unmark(%q, %q) = %q, %v; want %q, %v", c.text, c.mark, got, found, c.want, c.found)
+	}
+}

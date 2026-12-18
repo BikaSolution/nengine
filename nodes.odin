@@ -40,6 +40,22 @@ import "core:strings"
 // play_node plays the lines above the first branch; node_choose plays one,
 // and then any lines written after the branches, unindented, which are what
 // happens whichever was chosen.
+//
+// A routing mark is the writers' condition written into a line for the code
+// that picks it: `OTTO: (Branch A) Miss!`, `(alive branch only,
+// from the bar) He is ...`. The player must never see one. A game lists its
+// marks, node by node, in World.line_marks before the nodes are read; the
+// reader takes each out of the lines of its node (unmark) and keeps it in the
+// line's `mark`, so code picks the line by its mark and shows what is left:
+// `Miss!`, `(from the bar) He is ...`. line_mark_faults lists a
+// mark that marked nothing, so the table cannot go stale in silence.
+
+// A routing mark: in node `node`, the words `mark` (inside a stage direction,
+// or the whole of one) are the code's and not the player's.
+Line_Mark :: struct {
+	node: string,
+	mark: string,
+}
 
 Node :: struct {
 	id:      string,
@@ -136,7 +152,8 @@ parse_nodes :: proc(w: ^World, text: string) -> int {
 		case:
 			in_choice := indented && len(cur.choices) > 0
 			after := !in_choice && len(cur.choices) > 0
-			for item in node_items(w, trimmed) {
+			for &item in node_items(w, trimmed) {
+				if !mark_line(w, cur.id, &item.line) do continue // a mark that was the whole line
 				if after {
 					if item.tag == "" do append(&cur.after, item.line)
 				} else if in_choice {
@@ -154,6 +171,73 @@ parse_nodes :: proc(w: ^World, text: string) -> int {
 		count += 1
 	}
 	return count
+}
+
+// Takes the node's routing marks out of a line, keeping the last in `mark`.
+// False if nothing is left of it to say.
+@(private = "file")
+mark_line :: proc(w: ^World, id: string, l: ^Talk_Line) -> bool {
+	if len(w.line_marks) == 0 do return true
+	for m, i in w.line_marks {
+		if m.node != id do continue
+		text, found := unmark(l.text, m.mark)
+		if !found do continue
+		l.text, l.mark = text, m.mark
+		for len(w.line_marks_found) < len(w.line_marks) do append(&w.line_marks_found, 0)
+		w.line_marks_found[i] += 1
+	}
+	return l.text != ""
+}
+
+// `text` with `mark` taken out of it, and the stage direction it was in left
+// as it would have been written without it: the separator after an opening
+// bracket goes (`(alive branch only, from the bar) He` is `(from the bar)
+// He`), and a stage direction left empty goes with one space (`(Branch A)
+// Miss` is `Miss`). False, and the text as it was, if the mark is not in it.
+// Temp-allocated.
+unmark :: proc(text, mark: string) -> (out: string, found: bool) {
+	if mark == "" do return text, false
+	at := strings.index(text, mark)
+	if at < 0 do return text, false
+	before, after := text[:at], text[at + len(mark):]
+	if strings.has_suffix(before, "(") {
+		if strings.has_prefix(after, ")") {
+			before, after = before[:len(before) - 1], after[1:]
+			if strings.has_prefix(after, " ") do after = after[1:]
+			else if strings.has_suffix(before, " ") do before = before[:len(before) - 1]
+		} else {
+			for sep in ([]string{", ", "; ", ": "}) {
+				if strings.has_prefix(after, sep) {
+					after = after[len(sep):]
+					break
+				}
+			}
+		}
+	}
+	return strings.trim_space(strings.concatenate({before, after}, context.temp_allocator)), true
+}
+
+// The first of a node's lines (above its branches) that carried `mark`; -1.
+node_line_marked :: proc(w: ^World, id, mark: string) -> int {
+	n, has := node(w, id)
+	if !has do return -1
+	for l, i in n.lines do if l.mark == mark do return i
+	return -1
+}
+
+// Every routing mark that marked no line: its node is not read, or its words
+// are in none of the node's lines (the writers changed them). Temp-allocated.
+line_mark_faults :: proc(w: ^World) -> []string {
+	out := make([dynamic]string, context.temp_allocator)
+	for m, i in w.line_marks {
+		switch {
+		case m.node not_in w.nodes:
+			append(&out, fmt.tprintf("%v: no such node (mark %q)", m.node, m.mark))
+		case i >= len(w.line_marks_found) || w.line_marks_found[i] == 0:
+			append(&out, fmt.tprintf("%v: no line has the mark %q", m.node, m.mark))
+		}
+	}
+	return out[:]
 }
 
 @(private = "file")
@@ -424,6 +508,7 @@ clone_lines :: proc(lines: []Talk_Line) -> []Talk_Line {
 	for l, i in lines {
 		out[i] = l
 		out[i].text = strings.clone(l.text)
+		out[i].mark = strings.clone(l.mark)
 	}
 	return out
 }
@@ -442,7 +527,10 @@ node_destroy :: proc(n: ^Node) {
 	delete(n.when_)
 	delete(n.needs)
 	delete(n.gives)
-	for l in n.lines do delete(l.text)
+	for l in n.lines {
+		delete(l.text)
+		delete(l.mark)
+	}
 	delete(n.lines)
 	for t in n.tags do delete(t)
 	delete(n.tags)
@@ -450,7 +538,10 @@ node_destroy :: proc(n: ^Node) {
 	delete(n.sets)
 	for c in n.choices {
 		delete(c.label)
-		for l in c.lines do delete(l.text)
+		for l in c.lines {
+			delete(l.text)
+			delete(l.mark)
+		}
 		delete(c.lines)
 		for t in c.tags do delete(t)
 		delete(c.tags)
@@ -458,7 +549,10 @@ node_destroy :: proc(n: ^Node) {
 		delete(c.sets)
 	}
 	delete(n.choices)
-	for l in n.after do delete(l.text)
+	for l in n.after {
+		delete(l.text)
+		delete(l.mark)
+	}
 	delete(n.after)
 }
 
@@ -473,6 +567,8 @@ nodes_destroy :: proc(w: ^World) {
 	for key in w.bark_next do delete(key)
 	delete(w.bark_next)
 	w.bark_next = nil
+	delete(w.line_marks_found)
+	w.line_marks_found = nil
 }
 
 // --- Playing them ---

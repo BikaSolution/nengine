@@ -34,11 +34,15 @@ def main():
     run(tool('figures', 'human_proportions_guide.py'), '--height', '88', '--heads', '5.5', '--sex', 'm',
         '--girth', '1.3', '--out', 'human_proportions_m88_heavy.png', '--char', 'mannequin_m88.char')
 
-    # 2. a compare sheet of the three
+    # 1b. the face guide: a blank mannequin head, front and profile, with its lines
+    run(tool('figures', 'face_proportions_guide.py'), '--third', '11', '--out', 'face_proportions_t11.png',
+        '--char', 'face_mannequin_t11.char')
+
+    # 2. a compare sheet of the three, and the woman's side view
     run(tool('review', 'compare_sheet.py'), '--out', 'compare_sheet.png', '--scales', '3,1',
         '--title', 'compare_sheet: three guide mannequins, 3x and 1x',
         'mannequin_f82.char:front=woman 82 px', 'mannequin_m96.char:front=slim man 96 px',
-        'mannequin_m88.char:front=heavy man 88 px')
+        'mannequin_m88.char:front=heavy man 88 px', 'mannequin_f82.char:right=woman, side')
 
     # 3. lines_away: an outlined mannequin against a planed one
     base = charfile.read_char(os.path.join(HERE, 'mannequin_f82.char')).parts['front'][2]

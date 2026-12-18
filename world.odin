@@ -119,6 +119,12 @@ World :: struct {
 	node_lines:      [dynamic]Talk_Line, // the telling being played
 	on_node:         proc(w: ^World, n: ^Node), // a node starts: award what it `gives`, note what it says
 	bark_next:       map[string]int,     // where each list of barks has got to (bark, nodes.odin)
+	// Routing marks the game's code reads in its node lines and the player
+	// must never see ("(Branch A) ", "(only if ...)"): taken out of each line
+	// as it is read and kept in its `mark` (nodes.odin, Line_Mark). Set before
+	// load_nodes. `line_marks_found` counts the lines each one marked.
+	line_marks:       []Line_Mark,
+	line_marks_found: [dynamic]int,
 	peep_voices:     [8]Speaker,          // and the speakers
 
 	// What the player last talked about, which is what "it" means. Borrowed
@@ -558,6 +564,7 @@ update :: proc(w: ^World, dt: f32) {
 
 	// A passenger does not walk. See ride.odin.
 	if riding(w) {
+		keep_out_ride_step(w) // her body's room shut on her: she comes back, and goes (keep_out.odin)
 		update_ride(w, dt)
 		update_audio(w)
 		return

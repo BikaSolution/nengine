@@ -15,12 +15,14 @@ run from anywhere.
 
 | Folder | Script | What it gives you | Example |
 |---|---|---|---|
-| `figures/` | `human_proportions_guide.py` | Where an adult's joints and widths fall on a standing figure of a given height, head count, sex and build, from measured body data (ANSUR II). Prints every row; draws a labelled guide mannequin; can write it as a `.char` or text grid to draw over. | `examples/human_proportions_f82.png`, `..._m96_slim.png`, `..._m88_heavy.png` |
+| `figures/` | `human_proportions_guide.py` | Where an adult's joints, widths and depths fall on a standing figure of a given height, head count, sex and build, from measured body data (ANSUR II). Prints every row; draws a labelled guide mannequin **front and side** (upright: head balanced over the neck on one plumb line; chest, waist, seat and foot depths); for women the **bust** in profile and front by the approved rule (`--bust none/small/base/mid`); can write both views as a `.char` (parts `front`, `right`) or text grid to draw over. | `examples/human_proportions_f82.png` (woman, front and side), `..._m96_slim.png`, `..._m88_heavy.png` |
+| `figures/` | `face_proportions_guide.py` | A blank **mannequin head** for a portrait, front and profile, with no features: the construction lines (thirds, eye line, the five eye widths, pupils, nose base, mouth corners, ears from brow to nose base, profile depth, the neck joined into the shoulders) drawn over it in the PNG; the `.char`/`.txt` hold the blank head to draw over. `--third` sets the size (10-13 px for a 60x72 portrait). | `examples/face_proportions_t11.png` |
 | `review/` | `compare_sheet.py` | A labelled side-by-side sheet of figures or portraits at several scales on a chosen ground. Put new work beside the approved references and the file it replaces, at 1x and enlarged. | `examples/compare_sheet.png` |
 | `review/` | `lines_away.py` | Is a figure designed and lit, or only outlined? Prints symmetry and each colour's share and line share; draws each figure beside itself with its 1 px lines removed. | `examples/lines_away.png` (an outlined figure becomes a slab; a planed one keeps its light) |
 | `checks/` | `outline_spikes.py` | Lists and marks spikes, 1-row bumps, 1 px notches and stray specks on a mass's outline (hair above all). Lists only; judge each by eye. | `examples/outline_spikes.png` |
 | `checks/` | `outer_rim.py` | Gives a black mass a 1 px dark grey rim on its outer edge, inside boxes you name, so black clothes hold on a black room. | `examples/outer_rim.png` (before and after, on black) |
 | `lib/` | `charfile.py` | Reads and writes `.char` files and text grids, renders them to PNG; the bEGA palette and the usual grounds. | |
+| `lib/` | `headshape.py` | The mannequin head's landmark rows and outline, front and profile, for any head height (used by both figure guides). | |
 
 `examples/make_examples.py` rebuilds every example picture from neutral mannequins and doubles as a
 smoke test: run it after changing any script.
