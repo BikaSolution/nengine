@@ -55,13 +55,14 @@ legend_lines :: proc(text: string, kind: Picture_Kind, allocator := context.temp
 
 // Every legend of a picture checked against the palettes: each must read
 // (a slot in range, or a colour), and each colour that is not transparent
-// must be a slot, opaque: anything else would pass the screen's palette
-// unmapped. A `palette <name>` header must be one name, and a name in
+// must be one of the game's `slots` slots (its pixel limit), opaque: anything
+// else would pass the screen's palette unmapped, or fail the game's load. A `palette <name>` header must be one name, and a name in
 // `known` (the palettes the game has). With `strict`, an opaque slot colour
 // still written as RGBA is a fault too (`nart palette check --slots`). A
 // picture with frames and no legend at all is a fault: its pixels have no
 // colours. The faults are in temp memory.
-picture_legends_check :: proc(text: string, kind: Picture_Kind, known: []string, strict := false) -> (r: Picture_Legends) {
+picture_legends_check :: proc(text: string, kind: Picture_Kind, known: []string, l: Limits, strict := false) -> (r: Picture_Legends) {
+	slots := limits_slots(l)
 	r.faults = make([dynamic]string, context.temp_allocator)
 	lines, at := legend_lines(text, kind)
 	legends, first_rgba := 0, 0
@@ -99,7 +100,11 @@ picture_legends_check :: proc(text: string, kind: Picture_Kind, known: []string,
 		}
 		colour, reads := palette_colour(legend)
 		if !reads {
-			append(&r.faults, fmt.tprintf("line %v: pal %v: no colour, or a slot past %v: %q", at[i], legend[0], CANVAS_SLOTS - 1, line))
+			append(&r.faults, fmt.tprintf("line %v: pal %v: no colour, or a slot past %v: %q", at[i], legend[0], slots - 1, line))
+			continue
+		}
+		if past, over := slot_past_limit(colour, l); over {
+			append(&r.faults, fmt.tprintf("line %v: pal %v: %v", at[i], legend[0], past))
 			continue
 		}
 		if legend_is_slot(legend) {
@@ -115,13 +120,46 @@ picture_legends_check :: proc(text: string, kind: Picture_Kind, known: []string,
 			if r.rgba_slots == 1 do first_rgba = at[i]
 			continue
 		}
-		append(&r.faults, fmt.tprintf("line %v: pal %v: %v is not one of the %v slots", at[i], legend[0], colour_words(colour), CANVAS_SLOTS))
+		append(&r.faults, fmt.tprintf("line %v: pal %v: %v is not one of the %v slots", at[i], legend[0], colour_words(colour), slots))
 	}
 	// One line a picture, not one a legend: a picture still in RGBA has dozens.
 	if strict && r.rgba_slots > 0 {
 		append(&r.faults, fmt.tprintf("%v legend(s) are slots written as RGBA, first at line %v (--slots; nart convert writes them as slots)", r.rgba_slots, first_rgba))
 	}
 	return
+}
+
+// Whether a legend's colour is a slot past the game's `slots` (its pixel
+// limit), and the words that say so. Transparent is never past it.
+slot_past_limit :: proc(colour: rl.Color, l: Limits) -> (what: string, over: bool) {
+	if colour.a == 0 do return "", false
+	slots := limits_slots(l)
+	s, is_slot := palette_slot(colour)
+	if !is_slot || s < slots do return "", false
+	if !l.found do return fmt.tprintf("slot %v is past this game's %v slots (pixel limit %v: no game.limits)", s, slots, slot_bits(slots)), true
+	return fmt.tprintf("slot %v is past this game's %v slots (pixel limit %v, game.limits)", s, slots, slot_bits(slots)), true
+}
+
+// The bits that hold `slots` slots: 4 for 16, 5 for 32, 6 for 64.
+slot_bits :: proc(slots: int) -> int {
+	b := 0
+	for 1 << uint(b) < slots do b += 1
+	return b
+}
+
+// The first legend of a picture's text whose colour is a slot past the
+// game's `slots`, as `line N: pal X: slot S is past ...`; "" for none. What
+// the loader says when it refuses the picture.
+legend_past_limit :: proc(text: string, kind: Picture_Kind, l: Limits) -> string {
+	lines, at := legend_lines(text, kind)
+	for line, i in lines {
+		words := strings.fields(line, context.temp_allocator)
+		if words[0] != "pal" || len(words) < 2 do continue
+		colour, reads := palette_colour(words[1:])
+		if !reads do continue
+		if past, over := slot_past_limit(colour, l); over do return fmt.tprintf("line %v: pal %v: %v", at[i], words[1], past)
+	}
+	return ""
 }
 
 // The line that ends a sprite's header: `frame N` (not `frames N`).
@@ -142,7 +180,8 @@ colour_words :: proc(c: rl.Color, allocator := context.temp_allocator) -> string
 // refuses the whole picture: `ok` is false, `out` is "", and `faults` names
 // each such legend, its key and its colour. `changed` counts the legends
 // rewritten. `out` is in `allocator`; the faults in temp memory.
-picture_legends_to_slots :: proc(text: string, kind: Picture_Kind, allocator := context.allocator) -> (out: string, changed: int, faults: [dynamic]string, ok: bool) {
+picture_legends_to_slots :: proc(text: string, kind: Picture_Kind, l: Limits, allocator := context.allocator) -> (out: string, changed: int, faults: [dynamic]string, ok: bool) {
+	slots := limits_slots(l)
 	faults = make([dynamic]string, context.temp_allocator)
 	b := strings.builder_make(context.temp_allocator)
 	rest := text
@@ -170,8 +209,8 @@ picture_legends_to_slots :: proc(text: string, kind: Picture_Kind, allocator := 
 		}
 		if !reads do continue
 		slot, is_slot := palette_slot(colour)
-		if !is_slot || colour.a != 255 {
-			append(&faults, fmt.tprintf("line %v: pal %v: %v is not one of the %v slots", n, legend[0], colour_words(colour), CANVAS_SLOTS))
+		if !is_slot || colour.a != 255 || slot >= slots {
+			append(&faults, fmt.tprintf("line %v: pal %v: %v is not one of the %v slots", n, legend[0], colour_words(colour), slots))
 			continue
 		}
 		// The colour word, the first with commas, becomes the slot's number;

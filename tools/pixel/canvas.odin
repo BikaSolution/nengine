@@ -71,12 +71,13 @@ brush_offsets :: proc(b: Brush, buf: ^[(BRUSH_MAX * 2 + 1) * (BRUSH_MAX * 2 + 1)
 // otherwise.
 DEFAULT_MODE :: ne.Palette_Mode.BEGA
 
-// A blank picture in a mode, seeded with whatever palette that mode seeds.
-// Every editor and every `new` command goes through here, so a file cannot be
-// created in one place with a palette a different place would not have given it.
-new_data :: proc(name: string, w, h, frames: i32, mode := DEFAULT_MODE) -> ne.Sprite_Data {
+// A blank picture in a mode, seeded with whatever palette that mode seeds (in
+// bEGA, the game's `slots`: game_palette_slots). Every editor and every `new`
+// command goes through here, so a file cannot be created in one place with a
+// palette a different place would not have given it.
+new_data :: proc(name: string, w, h, frames: i32, mode: ne.Palette_Mode, slots: int) -> ne.Sprite_Data {
 	d := ne.sprite_data_new(name, w, h, frames)
-	ne.sprite_data_set_mode(&d, mode)
+	ne.sprite_data_set_mode(&d, mode, slots)
 	// A new picture in the sixteen is drawn in slots, and says so: its
 	// legends are written as slot numbers (`pal X 6`).
 	d.slot_legends = mode == .BEGA
@@ -165,12 +166,24 @@ canvas_ready :: proc(c: ^Canvas, d: ^ne.Sprite_Data, area: rl.Rectangle) {
 	if c.brush.size == 0 do c.brush.size = 1 // one pixel, which is what pixel art mostly wants
 	if c.ink.a == 0 {
 		buf: [64]rl.Color
-		swatches := ne.palette_swatches(d.mode, &buf)
+		swatches := ne.palette_swatches(d.mode, &buf, canvas_slots(c))
 		// Something visible on whatever the backdrop is, rather than slot one,
 		// which in bEGA is black and looks like nothing happening.
 		c.ink = swatches[len(swatches) - 1] if len(swatches) > 0 else rl.WHITE
 	}
 	if c.view.zoom == 0 do c.view = ui.fit_view({f32(d.w), f32(d.h)}, area)
+}
+
+// How many slots the picture's game has (its pixel limit), as the game around
+// it was read when it opened; sixteen before that.
+canvas_slots :: proc(c: ^Canvas) -> int {
+	return c.seen.book.slots if c.seen.loaded && c.seen.book != nil else ne.PALETTE_SLOTS
+}
+
+// The swatch size that puts eight in a row of `width`: what a strip of 32 or
+// 64 slots takes, never more than the size the person chose.
+swatch_fit :: proc(c: ^Canvas, width: f32) -> f32 {
+	return max(min(canvas_swatch(c), width / 8 - 2), 8)
 }
 
 // How big the palette squares are drawn.
@@ -359,7 +372,8 @@ canvas_draw :: proc(c: ^Canvas, d: ^ne.Sprite_Data, frame: i32, area: rl.Rectang
 
 // The colours on offer, as a block of swatches. Returns the height it used.
 //
-// What is on offer is the *mode's* gamut — sixteen in bEGA, sixty-four in fEGA
+// What is on offer is the *mode's* gamut — the game's slots in bEGA (its pixel
+// limit: 16, 32 or 64), sixty-four in fEGA
 // — and not the colours the file happens to contain, which would mean you could
 // only ever paint with a colour already in the picture. After the gamut come any
 // colours the file uses that the mode does not allow, so a picture drawn before
@@ -371,16 +385,19 @@ canvas_palette :: proc(c: ^Canvas, d: ^ne.Sprite_Data, x, y, width: f32) -> f32 
 	// colour by; a fEGA strip is sixty-four and has to fit. Either way the
 	// person looking decides in the end — shift with + and - resizes these,
 	// and it is remembered between runs.
+	slots := canvas_slots(c)
 	sw := canvas_swatch(c) if d.mode != .FEGA else max(canvas_swatch(c) * 0.66, 8)
+	// A game of 32 or 64 slots: eight a row, so every slot is on screen.
+	if d.mode == .BEGA && slots > 16 do sw = swatch_fit(c, width)
 	buf: [64]rl.Color
-	swatches := ne.palette_swatches(d.mode, &buf)
+	swatches := ne.palette_swatches(d.mode, &buf, slots)
 
 	shown := make([dynamic]rl.Color, 0, len(swatches) + 8, context.temp_allocator)
 	append(&shown, ..swatches)
 	legal := len(shown)
 	for p, i in d.palette {
 		if i == 0 do continue
-		if ne.palette_mode_allows(d.mode, p.color) do continue
+		if ne.palette_mode_allows(d.mode, p.color, slots) do continue
 		already := false
 		for have in shown do if have == p.color do already = true
 		if !already do append(&shown, p.color)
@@ -428,6 +445,7 @@ canvas_ink_name :: proc(c: ^Canvas, d: ^ne.Sprite_Data) -> string {
 	}
 	if d.mode == .BEGA {
 		for col, i in ne.BEGA do if col == c.ink do return ne.BEGA_NAMES[i]
+		if slot, is_slot := ne.palette_slot(c.ink); is_slot do return fmt.tprintf("slot %v", slot)
 	}
 	if idx, ok := ne.ega_index(c.ink); ok && d.mode == .FEGA {
 		return fmt.tprintf("ega %v", idx)

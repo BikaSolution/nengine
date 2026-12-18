@@ -29,6 +29,7 @@ def main():
     # 0. the library's own checks: legends read as the engine reads them, grounds, sprites
     charfile._check_pal_colour()
     charfile._check_grounds_and_sprites()
+    charfile._check_limits()
 
     # 1. proportions guides (three builds)
     run(tool('figures', 'human_proportions_guide.py'), '--height', '82', '--heads', '5.5', '--sex', 'f',

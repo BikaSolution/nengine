@@ -60,18 +60,50 @@ game_assets :: proc(path: string) -> string {
 	return ""
 }
 
-// How many slots a palette of this game has. Every palette a tool reads or
-// writes takes its size from here: today the engine's sixteen; when the size
-// becomes the game's own data (plan.md, D8), this is the one place to read it.
+// The limits of the game whose assets folder is `root` (its `game.limits`,
+// ne.read_game_limits): 4-6 with the default rule when it has none, or when
+// `root` is "". `problem` is the file's fault when it does not read (temp
+// memory); the limits are then the defaults, and a command that sizes
+// anything by them says the problem and stops. The default palette's name
+// is in temp memory.
+// `l.found` says whether a file was read: false is 4-6 assumed, and a slot
+// past sixteen is then refused with a word about `--game`.
+game_limits :: proc(root: string) -> (l: ne.Limits, problem: string) {
+	if root == "" do return {}, ""
+	// Messages name the file as shown_path has it: never a home folder.
+	got, why, _, ok := ne.read_game_limits(root)
+	if !ok {
+		file := fmt.tprintf("%v/%v", root, ne.LIMITS_FILE)
+		shown, _ := strings.replace_all(why, file, shown_path(file), context.temp_allocator)
+		return {}, shown
+	}
+	l = got
+	l.default_palette = strings.clone(got.default_palette, context.temp_allocator)
+	l.path = strings.clone(shown_path(got.path), context.temp_allocator)
+	ne.limits_destroy(&got)
+	return l, ""
+}
+
+// What a tool adds to a slot-past-the-limit fault when no game.limits was
+// found for the picture: "" when one was.
+NO_LIMITS_HINT :: "no game.limits was found for this picture (4-6 assumed): give `--game <folder>`"
+no_limits_hint :: proc(l: ne.Limits) -> string {
+	return "" if l.found else NO_LIMITS_HINT
+}
+
+// How many slots a palette and a picture of this game have: its pixel limit.
+// Every palette a tool reads or writes, and every swatch strip, takes its
+// size from here.
 game_palette_slots :: proc(root: string) -> int {
-	return ne.PALETTE_SLOTS
+	l, _ := game_limits(root)
+	return ne.limits_slots(l)
 }
 
 // The name of this game's default palette, "" for the engine's rule
-// (`default.palette` if there is one, else the card's own sixteen). As
-// game_palette_slots: one place, for when it becomes data.
+// (`default.palette` if there is one, else the card's own colours).
 game_palette_default :: proc(root: string) -> string {
-	return ""
+	l, _ := game_limits(root)
+	return l.default_palette
 }
 
 // A palette file read on its own (a draft, not one of the game's), at the
@@ -114,6 +146,7 @@ Book :: struct {
 	names:   [dynamic]string, // every palette, sorted
 	root:    string, // the assets folder; "" when none was found
 	slots:   int, // the game's palette size (game_palette_slots)
+	problem: string, // its game.limits' fault, if it does not read; "" for none
 }
 
 Seen :: struct {
@@ -196,10 +229,15 @@ book_read :: proc(b: ^Book, root: string) {
 	context.allocator = virtual.arena_allocator(&b.arena)
 	b.root = strings.clone(root)
 	b.names = make([dynamic]string)
-	b.slots = game_palette_slots(root)
-	b.assets.palette_slots = b.slots
-	b.assets.palette_default = strings.clone(game_palette_default(root))
-	if root == "" do return
+	limits, problem := game_limits(root)
+	b.problem = strings.clone(problem)
+	b.assets.limits = limits
+	b.assets.limits.default_palette = strings.clone(limits.default_palette)
+	b.assets.limits.path = strings.clone(limits.path)
+	b.slots = ne.limits_slots(limits)
+	// A limits file that does not read is the one thing said: no palette is
+	// read at a size nobody set.
+	if root == "" || problem != "" do return
 
 	files := make([dynamic]ui.Entry, context.temp_allocator)
 	ui.list_tree(&files, root, {".palette", ".scene", ".sprite", ".png"}, limit = 100000, depth = 12)
@@ -213,6 +251,13 @@ book_read :: proc(b: ^Book, root: string) {
 		if ne.assets_load_palette(&b.assets, f.path) do append(&b.names, ne.asset_name(ui.file_of(f.path)))
 	}
 	slice.sort(b.names[:])
+	// A default palette with no file: the game would not load, so nothing is
+	// shown through a guess (the engine's words: ne.limits_default_missing).
+	has :: proc(name: string, data: rawptr) -> bool {return name in (^ne.Assets)(data).palettes}
+	if fault := ne.limits_default_missing(b.assets.limits, has, &b.assets); fault != "" {
+		b.problem = strings.clone(fault)
+		return
+	}
 
 	for f in files do if f.kind == 1 {
 		text, ok := ne.read_data_file(f.path)
@@ -302,13 +347,14 @@ book_looks :: proc(b: ^Book, room: string, allocator := context.temp_allocator) 
 // it can never show, since a later line of its light always holds.
 book_look :: proc(b: ^Book, look: Room_Look) -> (p: ne.Palette, name: string, only: string, ok: bool, never: bool) {
 	sc := book_room(b, look.room)
-	if sc == nil do return ne.PALETTE_DEFAULT, "", "", false, false
+	fallback, _ := ne.palette_default(&b.assets) // the game's default, at its size
+	if sc == nil do return fallback, "", "", false, false
 	if look.line == 0 {
 		p, name, _, _ = ne.room_palette(&b.world, sc, look.light)
 		return p, name, "", true, false
 	}
 	lines, _ := ne.room_palette_lines(sc, look.light)
-	if look.line > len(lines) do return ne.PALETTE_DEFAULT, "", "", false, false
+	if look.line > len(lines) do return fallback, "", "", false, false
 	sp := lines[look.line - 1]
 	found: bool
 	p, found = ne.palette_named(&b.assets, sp.name)
@@ -459,12 +505,12 @@ seen_resolve :: proc(s: ^Seen, key: string) -> (p: ne.Palette, label: string, li
 		} else {
 			name: string
 			p, name = ne.palette_default(&b.assets)
-			label = fmt.tprintf("%v  (the game's default)", name) if name != "" else "the card's sixteen  (built in)"
+			label = fmt.tprintf("%v  (the game's default)", name) if name != "" else "the card's own  (built in)"
 		}
 	case key == "default":
 		name: string
 		p, name = ne.palette_default(&b.assets)
-		label = fmt.tprintf("%v  (the game's default)", name) if name != "" else "the card's sixteen  (built in)"
+		label = fmt.tprintf("%v  (the game's default)", name) if name != "" else "the card's own  (built in)"
 	case strings.has_prefix(key, "palette "):
 		word := strings.trim_space(key[len("palette "):])
 		if names_a_file(word) {
@@ -535,8 +581,8 @@ seen_ask :: proc(s: ^Seen) {
 	ui.choose_open(&s.chooser, "seen", "See the picture through", s.choices[:], s.key, seen_detail, s)
 }
 
-// The chooser's right pane: the choice's sixteen, each with its slot and the
-// EGA colour it shows.
+// The chooser's right pane: the choice's slots (the game's), each with its
+// number and the EGA colour it shows.
 @(private = "file")
 seen_detail :: proc(ctx: rawptr, key: string, area: rl.Rectangle) {
 	s := (^Seen)(ctx)
@@ -547,9 +593,11 @@ seen_detail :: proc(ctx: rawptr, key: string, area: rl.Rectangle) {
 	}
 	ui.label(i32(area.x), i32(area.y), ui.ellipsize(label, area.width, ui.SMALL), ui.INK, ui.SMALL)
 	shown := ne.palette_colours(p)
-	cols := 4
+	// Four a row for sixteen; eight for the game's 32 or 64.
+	slots := s.book.slots if s.book != nil else ne.PALETTE_SLOTS
+	cols := 4 if slots <= 16 else 8
 	cell := min((area.width - 12) / f32(cols), 64)
-	for i in 0 ..< ne.CANVAS_SLOTS {
+	for i in 0 ..< slots {
 		x := area.x + f32(i % cols) * (cell + 4)
 		y := area.y + 24 + f32(i / cols) * (cell + 4)
 		rl.DrawRectangleRec({x, y, cell, cell}, shown[i])
@@ -557,7 +605,7 @@ seen_detail :: proc(ctx: rawptr, key: string, area: rl.Rectangle) {
 		lum := int(shown[i].r) * 3 + int(shown[i].g) * 6 + int(shown[i].b)
 		ink := rl.Color{0, 0, 0, 255} if lum > 1300 else rl.Color{235, 235, 240, 255}
 		ui.label(i32(x) + 4, i32(y) + 3, fmt.tprintf("%v", i), ink, ui.SMALL)
-		ui.label(i32(x) + 4, i32(y + cell) - 16, fmt.tprintf("ega %v", p[i]), ink, ui.SMALL)
+		if cell >= 40 do ui.label(i32(x) + 4, i32(y + cell) - 16, fmt.tprintf("ega %v", p[i]), ink, ui.SMALL)
 	}
 }
 
@@ -577,13 +625,31 @@ seen_step :: proc(s: ^Seen, status: ^ui.Status) -> bool {
 // (canvas_seen_keys) and draws the button in its top bar (canvas_seen_bar).
 
 // `--seen <choice>` on the command line: what the first picture opened is
-// seen through. seen_failed is set when it names nothing, and nart stops.
+// seen through. seen_failed is set when it names nothing, or when the
+// picture's game has a `game.limits` that does not read, and nart stops.
 seen_start: string
 seen_failed: bool
+// `--shot`: an agent's look, where a picture that cannot be shown right fails
+// (seen_failed) rather than being shot with slots in black. Set by nart.
+seen_shot: bool
 
 // Opens the game around `path` for the canvas, and takes `--seen` if given.
 canvas_seen_open :: proc(c: ^Canvas, path: string, own := "", visits := "") {
 	seen_open(&c.seen, path, own, visits)
+	if c.seen.book != nil && c.seen.book.problem != "" {
+		fmt.eprintfln("nart: %v", c.seen.book.problem)
+		seen_failed = true
+	} else if text, read := ne.read_data_file(path); read {
+		// A legend past the game's slots would show black: said as png says
+		// it, and a --shot fails. Opened by hand, it opens, to be mended.
+		l := c.seen.book.assets.limits if c.seen.book != nil else ne.Limits{}
+		kind := ne.Picture_Kind.Character if strings.has_suffix(path, ".char") else .Sprite
+		if past := ne.legend_past_limit(text, kind, l); past != "" {
+			fmt.eprintfln("nart: %v: %v", path, past)
+			if hint := no_limits_hint(l); hint != "" do fmt.eprintfln("nart: %v", hint)
+			if seen_shot do seen_failed = true
+		}
+	}
 	if seen_start == "" do return
 	if !seen_pick(&c.seen, seen_start) {
 		fmt.eprintfln("nart: --seen %q: no such palette, palette file, or room and light, for %v", seen_start, path)

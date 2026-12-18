@@ -18,7 +18,7 @@ pasting_matches_colours_rather_than_indices :: proc(t: ^testing.T) {
 	into := ne.sprite_data_new("into", 2, 1, 1)
 	defer ne.sprite_data_destroy(&into)
 	append(&into.palette, ne.Palette_Entry{'#', {0, 0, 255, 255}})
-	testing.expect(t, clip_paste(&into, 0, 0, 0))
+	testing.expect(t, clip_paste(&into, 0, 0, 0, ne.PALETTE_SLOTS))
 
 	// The pasted pixel must still be red: a new palette entry, not index 1.
 	landed := ne.sprite_data_at(&into, 0, 0, 0)^

@@ -22,6 +22,21 @@ import "core:strings"
 mode_cmd :: proc(args: []string) -> bool {
 	if len(args) < 1 do return ui.fail("mode: need a file")
 	path := args[0]
+	limits, fault := game_limits_or_fault(path)
+	if fault != "" do return ui.fail("mode: %v", fault)
+	slots := ne.limits_slots(limits)
+	// A legend past the game's slots would be snapped into them and lost:
+	// refused before anything changes, as png and check refuse it.
+	if len(args) >= 2 {
+		if text, read := ne.read_data_file(path); read {
+			kind := ne.Picture_Kind.Character if strings.has_suffix(path, ".char") else .Sprite
+			if past := ne.legend_past_limit(text, kind, limits); past != "" {
+				ui.fail("mode: %v: %v", path, past)
+				if hint := pixel.no_limits_hint(limits); hint != "" do fmt.eprintfln("mode: %v", hint)
+				return false
+			}
+		}
+	}
 
 	if strings.has_suffix(path, ".char") {
 		c, ok := ne.load_character(path)
@@ -30,7 +45,7 @@ mode_cmd :: proc(args: []string) -> bool {
 
 		if len(args) < 2 {
 			fmt.printfln("%v  %v", path, ne.palette_mode_name(c.mode))
-			for &p in c.parts do report_offenders(p.name, &p.data)
+			for &p in c.parts do report_offenders(p.name, &p.data, slots)
 			return true
 		}
 		want, known := ne.palette_mode_from_name(args[1])
@@ -41,7 +56,7 @@ mode_cmd :: proc(args: []string) -> bool {
 		total := 0
 		for &p in c.parts {
 			p.data.mode = want
-			total = ne.sprite_data_snap_to_mode(&p.data)
+			total = ne.sprite_data_snap_to_mode(&p.data, slots)
 		}
 		if !ne.save_character(&c, path) do return ui.fail("mode: could not write %v", path)
 		fmt.printfln(
@@ -52,6 +67,8 @@ mode_cmd :: proc(args: []string) -> bool {
 			total,
 			len(c.parts),
 		)
+		// Snapped to the sixteen with no game.limits found: 4-6 was assumed.
+		if want == .BEGA && !limits.found do fmt.printfln("  %v", pixel.NO_LIMITS_HINT)
 		return true
 	}
 
@@ -61,7 +78,7 @@ mode_cmd :: proc(args: []string) -> bool {
 
 	if len(args) < 2 {
 		fmt.printfln("%v  %v  %v colours", path, ne.palette_mode_name(d.mode), len(d.palette) - 1)
-		report_offenders(d.name, &d)
+		report_offenders(d.name, &d, slots)
 		return true
 	}
 	want, known := ne.palette_mode_from_name(args[1])
@@ -69,7 +86,7 @@ mode_cmd :: proc(args: []string) -> bool {
 
 	was, before := d.mode, len(d.palette) - 1
 	d.mode = want
-	after := ne.sprite_data_snap_to_mode(&d)
+	after := ne.sprite_data_snap_to_mode(&d, slots)
 	if !ne.save_sprite_data(&d, path) do return ui.fail("mode: could not write %v", path)
 	fmt.printfln(
 		"%v: %v -> %v, %v colours -> %v",
@@ -79,16 +96,17 @@ mode_cmd :: proc(args: []string) -> bool {
 		before,
 		after,
 	)
+	if want == .BEGA && !limits.found do fmt.printfln("  %v", pixel.NO_LIMITS_HINT)
 	return true
 }
 
 // What in this picture the mode does not allow. Named, not counted, because
 // "three colours are wrong" is not something anybody can act on.
 @(private = "file")
-report_offenders :: proc(what: string, d: ^ne.Sprite_Data) {
+report_offenders :: proc(what: string, d: ^ne.Sprite_Data, slots: int) {
 	bad: [dynamic]u8
 	defer delete(bad)
-	ne.sprite_data_offenders(d, &bad)
+	ne.sprite_data_offenders(d, &bad, slots)
 	if len(bad) == 0 do return
 	fmt.printfln("  %v: %v colour(s) the mode does not allow", what, len(bad))
 	for slot in bad {
@@ -99,7 +117,7 @@ report_offenders :: proc(what: string, d: ^ne.Sprite_Data) {
 			c.r,
 			c.g,
 			c.b,
-			ne.colour_to_hex(ne.palette_mode_snap(d.mode, c)),
+			ne.colour_to_hex(ne.palette_mode_snap(d.mode, c, slots)),
 		)
 	}
 }
@@ -156,18 +174,22 @@ ramp_cmd :: proc(args: []string) -> bool {
 	name := args[1]
 	if len(args) < 3 do return ui.fail("ramp: need the tones, darkest first, as slots or hex")
 
-	slots := pixel.game_palette_slots(pixel.game_assets(path))
+	limits, fault := game_limits_or_fault(path)
+	if fault != "" do return ui.fail("ramp: %v", fault)
+	slots := ne.limits_slots(limits)
 	fresh := ne.Ramp{name = strings.clone(name)}
 	for word in args[2:] {
 		col, good := colour_word(word, slots)
 		if !good {
 			ne.ramp_destroy(&fresh)
-			return ui.fail("ramp: %v is not a slot (0-%v) or a six-digit hex colour", word, slots - 1)
+			ui.fail("ramp: %v is not a slot (0-%v) or a six-digit hex colour", word, slots - 1)
+			if hint := pixel.no_limits_hint(limits); hint != "" do fmt.eprintfln("ramp: %v", hint)
+			return false
 		}
 		// A ramp is somewhere to pick colours from, so every tone in it has to
 		// be a colour this picture is allowed. Snapping here rather than
 		// refusing means you can paste an artist's hex values straight in.
-		snapped := ne.palette_mode_snap(mode, col)
+		snapped := ne.palette_mode_snap(mode, col, slots)
 		if snapped != col {
 			fmt.printfln("  %v is not in %v, using %v", word, ne.palette_mode_name(mode), ne.colour_to_hex(snapped))
 		}
@@ -195,10 +217,18 @@ ramp_cmd :: proc(args: []string) -> bool {
 colour_word :: proc(word: string, slots: int) -> (c: rl.Color, ok: bool) {
 	if len(word) <= 2 {
 		n, read := strconv.parse_int(word, 10)
-		if !read || n < 0 || n >= min(slots, ne.CANVAS_SLOTS) do return {}, false
+		if !read || n < 0 || n >= slots do return {}, false
 		return ne.slot_key(n), true
 	}
 	return ne.colour_from_hex(word)
+}
+
+// A colour as the drawer knows it: `slot 24` for a slot's key (what the
+// canvas holds), six-digit hex for any other.
+@(private = "file")
+colour_said :: proc(c: rl.Color) -> string {
+	if s, is := ne.palette_slot(c); is do return fmt.tprintf("slot %v", s)
+	return ne.colour_to_hex(c)
 }
 
 @(private = "file")
@@ -227,11 +257,18 @@ dither_cmd :: proc(args: []string) -> bool {
 	if len(args) < 4 do return ui.fail("dither: need a file, a colour, a colour to mix in, and a ratio")
 	path := args[0]
 
-	slots := pixel.game_palette_slots(pixel.game_assets(path))
+	limits, fault := game_limits_or_fault(path)
+	if fault != "" do return ui.fail("dither: %v", fault)
+	slots := ne.limits_slots(limits)
+	not_a_slot :: proc(word: string, slots: int, limits: ne.Limits) -> bool {
+		ui.fail("dither: %v is not a slot (0-%v) or a six-digit hex colour", word, slots - 1)
+		if hint := pixel.no_limits_hint(limits); hint != "" do fmt.eprintfln("dither: %v", hint)
+		return false
+	}
 	from, from_ok := colour_word(args[1], slots)
-	if !from_ok do return ui.fail("dither: %v is not a slot (0-%v) or a six-digit hex colour", args[1], slots - 1)
+	if !from_ok do return not_a_slot(args[1], slots, limits)
 	with, with_ok := colour_word(args[2], slots)
-	if !with_ok do return ui.fail("dither: %v is not a slot (0-%v) or a six-digit hex colour", args[2], slots - 1)
+	if !with_ok do return not_a_slot(args[2], slots, limits)
 
 	ratio, ratio_ok := strconv.parse_f32(args[3])
 	if !ratio_ok || ratio < 0 || ratio > 1 do return ui.fail("dither: the ratio is a number from 0 to 1")
@@ -260,8 +297,8 @@ dither_cmd :: proc(args: []string) -> bool {
 	defer if is_char {ne.character_destroy(&c)} else {ne.sprite_data_destroy(&d)}
 
 	mode := c.mode if is_char else d.mode
-	if !ne.palette_mode_allows(mode, with) {
-		snapped := ne.palette_mode_snap(mode, with)
+	if !ne.palette_mode_allows(mode, with, slots) {
+		snapped := ne.palette_mode_snap(mode, with, slots)
 		fmt.printfln("  %v is not in %v, using %v", args[2], ne.palette_mode_name(mode), ne.colour_to_hex(snapped))
 		with = snapped
 	}
@@ -275,15 +312,22 @@ dither_cmd :: proc(args: []string) -> bool {
 	if painted == 0 do return ui.fail("dither: no pixel in %v is %v", path, args[1])
 
 	if !save_either(path, is_char, &c, &d) do return ui.fail("dither: could not write %v", path)
+	// What the mix reads as: the two slots as the game's default palette
+	// shows them (a key is a marker, not a colour), a colour as itself.
+	b := new(pixel.Book)
+	defer free(b)
+	pixel.book_read(b, pixel.game_assets(path))
+	defer pixel.book_destroy(b)
+	shown, _ := ne.palette_default(&b.assets)
 	fmt.printfln(
 		"%v: %v pixels of %v dithered %v%% with %v, %v — reads as %v",
 		path,
 		painted,
 		args[1],
 		int(ratio * 100 + 0.5),
-		ne.colour_to_hex(with),
+		colour_said(with),
 		pixel.pattern_name(pattern),
-		ne.colour_to_hex(ne.palette_blend(from, with, ratio)),
+		ne.colour_to_hex(ne.palette_blend(ne.palette_map_colour(shown, from), ne.palette_map_colour(shown, with), ratio)),
 	)
 	return true
 }

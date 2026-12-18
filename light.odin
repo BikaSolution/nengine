@@ -171,12 +171,7 @@ tint_is_plain :: proc(m: Palette_Map) -> bool {
 @(private)
 begin_tint :: proc(m: Palette_Map) {
 	ride_draw_setup()
-	from, to: [16][3]f32
-	for c, i in BEGA {
-		from[i] = {f32(c.r), f32(c.g), f32(c.b)} / 255
-		t := BEGA[m[i] & 15]
-		to[i] = {f32(t.r), f32(t.g), f32(t.b)} / 255
-	}
+	from, to := palette_map_uniforms(m)
 	tint_on = true
 	if sprite_camera {
 		sprite_map_begin(&from, &to) // through a camera, every sprite goes through the up shader, which maps too
@@ -185,8 +180,8 @@ begin_tint :: proc(m: Palette_Map) {
 	a, cell := f32(1), f32(WIDTH) / 320
 	// Behind the room's depth, if a mask is on (priority.odin): the masked twin.
 	s := depth_shader(.Tint) if depth_mask.on else ride_shader
-	rl.SetShaderValueV(s, rl.GetShaderLocation(s, "from"), &from, .VEC3, 16)
-	rl.SetShaderValueV(s, rl.GetShaderLocation(s, "to"), &to, .VEC3, 16)
+	rl.SetShaderValueV(s, rl.GetShaderLocation(s, "from"), &from, .VEC3, PALETTE_SLOTS_MAX)
+	rl.SetShaderValueV(s, rl.GetShaderLocation(s, "to"), &to, .VEC3, PALETTE_SLOTS_MAX)
 	rl.SetShaderValue(s, rl.GetShaderLocation(s, "amount"), &a, .FLOAT)
 	rl.SetShaderValue(s, rl.GetShaderLocation(s, "cell"), &cell, .FLOAT)
 	rl.BeginShaderMode(s)

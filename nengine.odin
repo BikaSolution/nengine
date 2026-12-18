@@ -181,6 +181,7 @@ draw :: proc(w: ^World) {
 // texture of its own.
 @(private)
 draw_canvas :: proc(w: ^World) {
+	map_slots = assets_slots(w.assets) // the map shaders' keys (ride.odin), on every path that draws a room
 	// At an aperture while a window plays: the split close-up. See peep.odin.
 	if peeping(w) {
 		rl.ClearBackground(rl.BLACK)

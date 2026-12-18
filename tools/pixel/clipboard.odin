@@ -41,7 +41,7 @@ clip_copy :: proc(d: ^ne.Sprite_Data, frame: i32, r: [4]i32) {
 // to the destination's mode on the way in, so that lifting a patch out of an
 // old VGA picture and dropping it into a bEGA one cannot smuggle a colour past
 // the constraint the file declares.
-clip_paste :: proc(d: ^ne.Sprite_Data, frame, ox, oy: i32) -> bool {
+clip_paste :: proc(d: ^ne.Sprite_Data, frame, ox, oy: i32, slots: int) -> bool {
 	if clipboard.w <= 0 || len(clipboard.px) == 0 do return false
 	for y in 0 ..< clipboard.h {
 		for x in 0 ..< clipboard.w {
@@ -49,7 +49,7 @@ clip_paste :: proc(d: ^ne.Sprite_Data, frame, ox, oy: i32) -> bool {
 			if from == 0 do continue // transparent stays transparent
 			cell := ne.sprite_data_at(d, frame, ox + x, oy + y)
 			if cell == nil do continue
-			cell^ = match_colour(d, clipboard.palette[int(from)] if int(from) < len(clipboard.palette) else {})
+			cell^ = match_colour(d, clipboard.palette[int(from)] if int(from) < len(clipboard.palette) else {}, slots)
 		}
 	}
 	return true
@@ -59,7 +59,7 @@ clip_paste :: proc(d: ^ne.Sprite_Data, frame, ox, oy: i32) -> bool {
 // after putting it on the mode's grid. Out of names it gives transparent, which
 // is a hole in the paste and visible; there is nowhere better for it to go.
 @(private = "file")
-match_colour :: proc(d: ^ne.Sprite_Data, want: ne.Palette_Entry) -> u8 {
-	slot, _ := canvas_slot_for(d, ne.palette_mode_snap(d.mode, want.color))
+match_colour :: proc(d: ^ne.Sprite_Data, want: ne.Palette_Entry, slots: int) -> u8 {
+	slot, _ := canvas_slot_for(d, ne.palette_mode_snap(d.mode, want.color, slots))
 	return slot
 }

@@ -93,7 +93,7 @@ open :: proc(e: ^Editor, path: string) -> bool {
 			fps: f32 = 0
 			if strings.has_prefix(name, "walk") do frames, fps = 4, 8
 			if name == "talk" || name == "face" do frames, fps = 3, 6
-			ne.character_add_part(&e.ch, name, frames, fps)
+			ne.character_add_part(&e.ch, name, px.canvas_slots(&e.canvas), frames, fps)
 		}
 	}
 	e.loaded = true
@@ -173,7 +173,7 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 		if ui.paste_pressed() {
 			char_mark(e)
 			at := px.canvas_selection(&e.canvas, &part.data)
-			if px.clip_paste(&part.data, e.frame, at[0], at[1]) {
+			if px.clip_paste(&part.data, e.frame, at[0], at[1], px.canvas_slots(&e.canvas)) {
 				e.dirty, e.preview.stale, e.canvas.stale = true, true, true
 				ui.say(status, "pasted into %v", part.name)
 			} else {
@@ -232,7 +232,7 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 	leaving := ui.back_button() && ui.leave_request(e.dirty, ui.file_of(e.path))
 	title := fmt.tprintf("%v  -  %v  %vx%v  frame %v/%v%v", e.ch.name, part.name,
 		part.data.w, part.data.h, e.frame + 1, part.data.frames, "  *" if e.dirty else "")
-	mode_line := px.canvas_mode_line(&part.data)
+	mode_line := px.canvas_mode_line(&part.data, px.canvas_slots(&e.canvas))
 	ui.label(ui.BACK_W, 11, title)
 	ui.label(ui.BACK_W, 26, mode_line, ui.DIM, ui.SMALL)
 	px.canvas_seen_bar(&e.canvas, side_x, f32(ui.BACK_W + max(ui.measure(title), ui.measure(mode_line, ui.SMALL))))
@@ -534,7 +534,7 @@ apply_one :: proc(e: ^Editor, status: ^ui.Status) {
 	char_mark(e)
 	switch e.pending.naming {
 	case .New:
-		ne.character_add_part(&e.ch, name)
+		ne.character_add_part(&e.ch, name, px.canvas_slots(&e.canvas))
 		ui.say(status, "%v: blank, one frame", name)
 	case .Copy:
 		if ne.character_copy_part(&e.ch, from, name) == nil {
@@ -653,6 +653,7 @@ resize_part :: proc(e: ^Editor, part: ^ne.Character_Part, want_w, want_h: i32) {
 // person in one set of colours and a pose cannot be allowed a colour its
 // neighbours are not.
 write_blank :: proc(path, name: string, mode := px.DEFAULT_MODE) -> bool {
+	slots := px.game_palette_slots(px.game_assets(path))
 	c := ne.character_new(name)
 	c.mode = mode
 	c.slot_legends = mode == .BEGA // drawn in slots: see px.new_data
@@ -662,10 +663,9 @@ write_blank :: proc(path, name: string, mode := px.DEFAULT_MODE) -> bool {
 		fps: f32 = 0
 		if strings.has_prefix(part, "walk") do frames, fps = 4, 8
 		if part == "talk" || part == "face" do frames, fps = 3, 6
-		p := ne.character_add_part(&c, part, frames, fps)
-		// Every pose shares the character's palette, so every pose is seeded
-		// from the character's mode rather than from a list of its own.
-		if len(p.data.palette) <= 1 do ne.sprite_data_set_mode(&p.data, c.mode)
+		// Every pose shares the character's palette, seeded at the game's
+		// size from the character's mode (character_add_part).
+		ne.character_add_part(&c, part, slots, frames, fps)
 	}
 	return ne.save_character(&c, path)
 }

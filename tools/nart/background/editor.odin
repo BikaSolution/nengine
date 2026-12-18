@@ -52,7 +52,7 @@ open :: proc(e: ^Editor, path: string) -> bool {
 	if data, ok := ne.load_sprite_data(path); ok {
 		e.data = data
 	} else {
-		e.data = px.new_data(px.asset_base(path), W, H, 1)
+		e.data = px.new_data(px.asset_base(path), W, H, 1, px.DEFAULT_MODE, px.game_palette_slots(px.game_assets(path)))
 		e.dirty = true
 	}
 	room_find(&e.room, path)
@@ -120,7 +120,7 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 		if ui.paste_pressed() {
 			mark(e)
 			at := px.canvas_selection(&e.canvas, &e.data)
-			if px.clip_paste(&e.data, 0, at[0], at[1]) {
+			if px.clip_paste(&e.data, 0, at[0], at[1], px.canvas_slots(&e.canvas)) {
 				e.dirty, e.preview.stale, e.canvas.stale = true, true, true
 				ui.say(status, "pasted %v x %v", px.clipboard.w, px.clipboard.h)
 			} else {
@@ -151,7 +151,7 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 	leaving := ui.back_button() && ui.leave_request(e.dirty, ui.file_of(e.path))
 	ui.title_bar(e.data.name, e.path, e.dirty, side_x - 10, ui.BACK_W)
 	px.canvas_seen_bar(&e.canvas, side_x)
-	ui.label(i32(side_x) + 10, 11, px.canvas_mode_line(&e.data), ui.DIM, ui.SMALL)
+	ui.label(i32(side_x) + 10, 11, px.canvas_mode_line(&e.data, px.canvas_slots(&e.canvas)), ui.DIM, ui.SMALL)
 
 	ui.panel(side)
 	x := side.x + 10
@@ -285,7 +285,7 @@ PNG_SCALE :: 3.2
 
 // A new backdrop is the screen, full of nothing, in the mode it will be drawn in.
 write_blank :: proc(path, name: string, mode := px.DEFAULT_MODE) -> bool {
-	d := px.new_data(name, W, H, 1, mode)
+	d := px.new_data(name, W, H, 1, mode, px.game_palette_slots(px.game_assets(path)))
 	defer ne.sprite_data_destroy(&d)
 	return ne.save_sprite_data(&d, path)
 }

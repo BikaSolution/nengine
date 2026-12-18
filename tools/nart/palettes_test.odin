@@ -2,6 +2,7 @@ package main
 
 import ne "../../"
 import "../pixel"
+import "./character"
 import "core:fmt"
 import "core:os"
 import "core:strings"
@@ -542,4 +543,137 @@ check_with_slots_faults_rgba_and_any_check_faults_a_picture_with_no_legend :: pr
 	said, converted := convert_file(at(g, "assets/sprites/tabbed.sprite"), true)
 	testing.expect(t, converted, said)
 	testing.expect(t, strings.contains(said, "2 legend(s) would be slots"), said)
+}
+
+// A game's limits size every command: at 5-6 a palette gives 32 slots and a
+// picture may name slots 16-31; at 4-6 the same picture is a fault. A limits
+// file is checked as the engine reads it, and one that does not read stops
+// every command on its game's files.
+@(test)
+the_games_limits_size_every_command :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	names := make(map[string][]string, allocator = context.temp_allocator)
+	HIGH :: "# nengine sprite\nsprite high\nsize 2 1\nframes 1\nmode bega\npal . 0,0,0,0\npal X 6\npal Y 20\nframe 0\nXY\n"
+	write(g, "assets/sprites/high.sprite", HIGH)
+
+	// 4-6 (no file): slot 20 is past the game's sixteen.
+	lines, ok := check_file(at(g, "assets/sprites/high.sprite"), &names)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(lines[0], "line 8: pal Y: slot 20 is past this game's 16 slots (pixel limit 4: no game.limits)"), lines[0])
+	// No game.limits was found: the check says to name the game.
+	testing.expect_value(t, len(lines), 2)
+	if len(lines) == 2 do testing.expect(t, strings.has_suffix(lines[1], pixel.NO_LIMITS_HINT), lines[1])
+	// The png is refused too, never drawn with slot 20 black.
+	_, _, drawn := png_palette(at(g, "assets/sprites/high.sprite"), "", "", "")
+	testing.expect(t, !drawn)
+
+	// 5-6: the sixteen-slot palettes are now short, and the picture is fine.
+	write(g, "assets/game.limits", "# nengine limits\npixel_limit 5\npalette_limit 6\n")
+	testing.expect_value(t, pixel.game_palette_slots(pixel.game_assets(at(g, "assets/sprites/high.sprite"))), 32)
+	lines, ok = check_file(at(g, "assets/game.limits"), &names)
+	testing.expect(t, ok)
+	testing.expect_value(t, lines[0], fmt.tprintf("%v: ok, limits 5-6: 32 slots, EGA's 64 colours", at(g, "assets/game.limits")))
+	clear(&names)
+	lines, ok = check_file(at(g, "assets/sprites/high.sprite"), &names)
+	testing.expect(t, ok, strings.join(lines[:], "\n", context.temp_allocator))
+	lines, ok = check_file(at(g, "assets/palettes/dusk.palette"), &names)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(lines[0], "a palette gives all 32"), lines[0])
+	testing.expect(t, palette_new({at(g, "assets/palettes/wide.palette")}))
+	text, _ := ne.read_data_file(at(g, "assets/palettes/wide.palette"))
+	testing.expect(t, strings.contains(text, "slot 31 23\n"), text) // the card's 32nd: CARD_ORDER[31]
+	lines, ok = check_file(at(g, "assets/palettes/wide.palette"), &names)
+	testing.expect(t, ok, strings.join(lines[:], "\n", context.temp_allocator))
+	// A sixteen-slot palette carried over: its sixteen kept, 16-31 the card's own.
+	testing.expect(t, palette_new({at(g, "assets/palettes/dusk32.palette"), at(g, "assets/palettes/dusk.palette")}))
+	text, _ = ne.read_data_file(at(g, "assets/palettes/dusk32.palette"))
+	testing.expect(t, strings.contains(text, "palette dusk32\n") && strings.contains(text, "slot 1 8\n") && strings.contains(text, "slot 16 6\n") && strings.contains(text, "slot 31 23\n"), text)
+	lines, ok = check_file(at(g, "assets/palettes/dusk32.palette"), &names)
+	testing.expect(t, ok, strings.join(lines[:], "\n", context.temp_allocator))
+	// A new character has every one of the game's slots in every pose.
+	testing.expect(t, character.write_blank(at(g, "assets/characters/diver.char"), "diver"))
+	diver, diver_ok := ne.load_character(at(g, "assets/characters/diver.char"))
+	testing.expect(t, diver_ok)
+	defer ne.character_destroy(&diver)
+	for &part in diver.parts do testing.expect_value(t, len(part.data.palette), 33) // transparent, then 32 slots
+	ctext, _ := ne.read_data_file(at(g, "assets/characters/diver.char"))
+	testing.expect(t, strings.contains(ctext, "pal K 20\n"), ctext)
+
+	// The png of it, through the card at 32: slot 20 shows the card's colour.
+	d, read := ne.load_sprite_data(at(g, "assets/sprites/high.sprite"))
+	testing.expect(t, read)
+	defer ne.sprite_data_destroy(&d)
+	img := sprite_png_image(&d, 1, ne.palette_card(32))
+	defer rl.UnloadImage(img)
+	testing.expect_value(t, rl.GetImageColor(img, 1, 0), ne.ega_colour(ne.CARD_ORDER[20]))
+
+	// A default palette with no file: its check fails as the game's load does,
+	// and nothing of the game is drawn through a guess.
+	write(g, "assets/game.limits", "pixel_limit 5\npalette_limit 6\ndefault_palette nosuch\n")
+	lines, ok = check_file(at(g, "assets/game.limits"), &names)
+	testing.expect(t, !ok)
+	testing.expect_value(t, lines[0], fmt.tprintf("%v: line 3: default_palette nosuch: there is no nosuch.palette", at(g, "assets/game.limits")))
+	_, _, drawn = png_palette(at(g, "assets/sprites/high.sprite"), "", "", "")
+	testing.expect(t, !drawn)
+	// A picture of that game fails its check as the game would, its limits
+	// file named with no folder above the working one (here, outside it).
+	lines, ok = check_file(at(g, "assets/sprites/high.sprite"), &names)
+	testing.expect(t, !ok)
+	testing.expect_value(t, lines[0], fmt.tprintf("%v: its game's %v: line 3: default_palette nosuch: there is no nosuch.palette", at(g, "assets/sprites/high.sprite"), pixel.shown_path(at(g, "assets/game.limits"))))
+
+	// A limits file not built: it fails its check, and so does every file of its game.
+	write(g, "assets/game.limits", "pixel_limit 5\npalette_limit 7\n")
+	lines, ok = check_file(at(g, "assets/game.limits"), &names)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(lines[0], "line 2: palette_limit 7: not built yet"), lines[0])
+	ls, lok := check_file(at(g, "assets/sprites/high.sprite"), &names)
+	testing.expect(t, !lok)
+	testing.expect(t, strings.contains(ls[0], fmt.tprintf("its game's %v: line 2", pixel.shown_path(at(g, "assets/game.limits")))), ls[0])
+	if k := strings.index(ls[0], "its game's"); k >= 0 do testing.expect(t, !strings.contains(ls[0][k:], g.dir), ls[0])
+	lines, ok = check_file(at(g, "assets/sprites/high.sprite"), &names)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(lines[0], "its game's") && strings.contains(lines[0], "palette_limit 7"), lines[0])
+	// The book stops at the fault: no palette is read at a size nobody set.
+	bk := new(pixel.Book)
+	defer free(bk)
+	pixel.book_read(bk, pixel.game_assets(at(g, "assets/sprites/high.sprite")))
+	defer pixel.book_destroy(bk)
+	testing.expect(t, strings.contains(bk.problem, "palette_limit 7"), bk.problem)
+	testing.expect_value(t, len(bk.names), 0)
+	said, converted := convert_file(at(g, "assets/sprites/lamp.sprite"), true)
+	testing.expect(t, !converted)
+	testing.expect(t, strings.contains(said, "palette_limit 7"), said)
+}
+
+// A picture or a palette with no game.limits found: what would be lost or
+// drawn black is refused, and the drawer is told to name the game.
+@(test)
+a_file_outside_any_game_is_told_to_name_it :: proc(t: ^testing.T) {
+	dir, err := os.make_directory_temp("", fmt.tprintf("nart_loose_%v_*", os.get_pid()), context.allocator)
+	testing.expect(t, err == nil)
+	defer {os.remove_all(dir); delete(dir)}
+	HIGH :: "# nengine sprite\nsprite high\nsize 2 1\nframes 1\nmode bega\npal . 0,0,0,0\npal X 6\npal Y 20\nframe 0\nXY\n"
+	high := fmt.tprintf("%v/high.sprite", dir)
+	testing.expect(t, os.write_entire_file(high, transmute([]u8)string(HIGH)) == nil)
+	// mode bega would snap slot 20 into the sixteen: refused, the file as it was.
+	testing.expect(t, !mode_cmd({high, "bega"}))
+	text, _ := ne.read_data_file(high)
+	testing.expect_value(t, text, HIGH)
+	// ramp and dither: slot 20 is no slot of a game with no file.
+	testing.expect(t, !ramp_cmd({high, "sea", "1", "20"}))
+	testing.expect(t, !dither_cmd({high, "6", "20", "0.5"}))
+	// A palette of 32: refused, with the hint.
+	wide := fmt.tprintf("%v/wide.palette", dir)
+	np := ne.Named_Palette{name = "wide", size = 32, palette = ne.palette_card(32)}
+	testing.expect(t, os.write_entire_file(wide, transmute([]u8)ne.palette_file_text(np)) == nil)
+	names := make(map[string][]string, allocator = context.temp_allocator)
+	lines, ok := check_file(wide, &names)
+	testing.expect(t, !ok)
+	testing.expect_value(t, len(lines), 2)
+	if len(lines) == 2 {
+		testing.expect(t, strings.contains(lines[0], "slot 16 is past this game's 16"), lines[0])
+		testing.expect(t, strings.has_suffix(lines[1], pixel.NO_LIMITS_HINT), lines[1])
+	}
+	testing.expect(t, !palette_new({fmt.tprintf("%v/copy.palette", dir), wide}))
 }

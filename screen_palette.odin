@@ -10,11 +10,12 @@ import rlgl "vendor:raylib/rlgl"
 // The screen's palette: which sixteen the player sees, this frame.
 //
 // Everything is drawn into the canvas in slots (palette.odin: slot i is held
-// as slot_key(i), BEGA[i]), and nothing that draws knows a palette exists.
+// as slot_key(i); slots 0-15 as BEGA[i]), and nothing that draws knows a
+// palette exists.
 // The one last pass, in end_canvas, shows the canvas through the palette of
 // what is on the screen: a texel exactly equal to slot i's key becomes
 // `ega_colour(palette[i])`, and any other colour passes as it is. So swapping
-// a room's light or a close-up's mood is one table of sixteen, not two
+// a room's light or a close-up's mood is one table of slots, not two
 // thousand textures. Nothing may blend in the canvas: a colour made by alpha
 // is not a slot, and passes unmapped (dither, never alpha).
 //
@@ -224,17 +225,20 @@ announcement_screen :: proc(w: ^World, say: ^strings.Builder) -> (Palette, bool)
 // announcements); it reads the game's default, the rooms, their peeps, the
 // cuts, the pictures and the announcements.
 palette_names_check :: proc(w: ^World, a: ^Assets) -> (problem: string, ok: bool) {
-	if len(a.palette_problems) > 0 do return fmt.tprintf("palette: %v", a.palette_problems[0]), false
-	if a.palette_slots != 0 && a.palette_slots != CANVAS_SLOTS {
-		return fmt.tprintf("palette: this game asks for %v slots a palette, and the canvas holds %v (CANVAS_SLOTS) until SLOT_KEYS is built", a.palette_slots, CANVAS_SLOTS), false
+	if len(a.palette_problems) > 0 {
+		first := a.palette_problems[0]
+		if strings.has_prefix(first, "limits: ") do return first, false
+		return fmt.tprintf("palette: %v", first), false
 	}
 	missing :: proc(a: ^Assets, name: string) -> bool {
 		_, found := palette_named(a, name)
 		return name != "" && !found
 	}
-	if missing(a, a.palette_default) {
-		return fmt.tprintf("the game's default palette is %v, and there is no %v.palette", a.palette_default, a.palette_default), false
+	has :: proc(name: string, data: rawptr) -> bool {
+		_, found := palette_named((^Assets)(data), name)
+		return found
 	}
+	if fault := limits_default_missing(a.limits, has, a); fault != "" do return fault, false
 	for &sc in w.scenes {
 		if len(sc.palette_bad) > 0 {
 			return fmt.tprintf("%v: %q is not a palette line: `palette <day|sunset|night|sunrise> <name> [when=<condition>]`", sc.name, sc.palette_bad[0]), false
@@ -276,6 +280,9 @@ palette_names_check :: proc(w: ^World, a: ^Assets) -> (problem: string, ok: bool
 // colour in the palette; any other passes unchanged. Exactly: within half a
 // step of eight bits, which a texel read back as a float always is. The CPU
 // twin is palette_apply (palette.odin); `!palette pass` holds the two equal.
+// Every key is mapped for every game (CANVAS_SLOTS, 64): a key past the
+// game's pixel limit cannot reach the canvas (its legend fails the load) and
+// the audit fails one that does, so the pass need not know the game.
 @(private = "file")
 SCREEN_SHADER :: `#version 330
 in vec2 fragTexCoord;
@@ -334,8 +341,7 @@ pass_use :: proc(p: Palette) {
 		screen_shown_at = rl.GetShaderLocation(screen_shader, "shown")
 		screen_count_at = rl.GetShaderLocation(screen_shader, "count")
 	}
-	// The slots the canvas can hold (CANVAS_SLOTS); the uniforms have room
-	// for PALETTE_SLOTS_MAX.
+	// Every key the canvas can hold (CANVAS_SLOTS, all sixty-four).
 	slots, shown: [PALETTE_SLOTS_MAX][3]f32
 	colours := palette_colours(p)
 	for i in 0 ..< CANVAS_SLOTS {
@@ -416,11 +422,15 @@ pixels_differing :: proc(a, b: rl.Image) -> int {
 	return n
 }
 
-// Every slot moved one on (slot i shown as slot i+1's colour): a palette no
-// identity can pass for.
+// Every slot moved one on (slot i shown as slot i+1's colour in the card's
+// order, CARD_ORDER), within the game's `size` and, past it, within the rest
+// of the sixty-four: a palette no identity can pass for, whose first `size`
+// numbers are the game's own colours.
 @(private = "file")
-palette_rotated :: proc() -> (p: Palette) {
-	for i in 0 ..< CANVAS_SLOTS do p[i] = BEGA_INDICES[(i + 1) % CANVAS_SLOTS]
+palette_rotated :: proc(size: int) -> (p: Palette) {
+	n := clamp(size, 1, CANVAS_SLOTS)
+	for i in 0 ..< n do p[i] = CARD_ORDER[(i + 1) % n]
+	for i in n ..< CANVAS_SLOTS do p[i] = CARD_ORDER[n + (i - n + 1) % (CANVAS_SLOTS - n)]
 	return
 }
 
@@ -510,9 +520,9 @@ window_differing :: proc(window, canvas: rl.Image, p: Palette) -> int {
 	return n
 }
 
-// Every slot's key drawn as a rectangle through the pass with `p`, and how
-// many of their pixels are not the colour `p` shows that slot as: a shape is
-// mapped as a texture is.
+// Every slot's key, all sixty-four, drawn as a rectangle through the pass
+// with `p`, and how many of their pixels are not the colour `p` shows that
+// slot as: a shape is mapped as a texture is.
 @(private = "file")
 pass_shapes_differing :: proc(p: Palette) -> int {
 	if pass_target.id == 0 do pass_target = rl.LoadRenderTexture(WIDTH, HEIGHT)
@@ -545,11 +555,13 @@ pass_shapes_differing :: proc(p: Palette) -> int {
 	return n
 }
 
-// One colour on a screen that is not a slot: how much of it, and where.
+// One colour on a screen that is not a slot of the game: how much of it, and
+// where. A slot's key past the game's pixel limit is one too.
 Palette_Stray :: struct {
 	colour:     rl.Color, // alpha 255: colours are counted by red, green and blue
 	pixels:     int,
 	lo, hi:     [2]i32,   // the box it lies in, inclusive
+	slot:       int,      // the slot whose key it is, past the game's; -1 for none
 }
 
 // What one screen's canvas holds: its strays (most pixels first), and how
@@ -564,9 +576,10 @@ palette_report_destroy :: proc(r: ^Palette_Report) {
 	r^ = {}
 }
 
-// Every colour in `img` that is not a slot, and the colours left once `p`
-// has passed over it (palette_apply, the pass's CPU twin).
-palette_audit_image :: proc(img: rl.Image, p: Palette, allocator := context.allocator) -> (r: Palette_Report) {
+// Every colour in `img` that is not one of the game's `slots` slots (a key
+// past them included), and the colours left once `p` has passed over it
+// (palette_apply, the pass's CPU twin).
+palette_audit_image :: proc(img: rl.Image, p: Palette, slots: int, allocator := context.allocator) -> (r: Palette_Report) {
 	r.strays = make([dynamic]Palette_Stray, allocator)
 	px := ([^]rl.Color)(img.data)
 	if px == nil do return
@@ -576,13 +589,14 @@ palette_audit_image :: proc(img: rl.Image, p: Palette, allocator := context.allo
 		for x in 0 ..< img.width {
 			c := px[y * img.width + x]
 			c.a = 255
-			if _, is_slot := palette_slot(c); is_slot do continue
+			s, is_slot := palette_slot(c)
+			if is_slot && s < slots do continue
 			k := key(c)
 			i, known := stray_at[k]
 			if !known {
 				i = len(r.strays)
 				stray_at[k] = i
-				append(&r.strays, Palette_Stray{colour = c, lo = {x, y}, hi = {x, y}})
+				append(&r.strays, Palette_Stray{colour = c, lo = {x, y}, hi = {x, y}, slot = s if is_slot else -1})
 			}
 			st := &r.strays[i]
 			st.pixels += 1
@@ -621,6 +635,7 @@ palette_report_text :: proc(b: ^strings.Builder, what: string, r: Palette_Report
 		}
 		fmt.sbprintf(b, "\n    NONSLOT %v #%v %v px at %v,%v %vx%v", what, colour_to_hex(st.colour), st.pixels,
 			st.lo.x, st.lo.y, st.hi.x - st.lo.x + 1, st.hi.y - st.lo.y + 1)
+		if st.slot >= 0 do fmt.sbprintf(b, " (slot %v's key: past this game's pixel limit)", st.slot)
 	}
 	if rest > 0 do fmt.sbprintf(b, "\n    NONSLOT %v and %v more colour(s), %v px", what, rest, rest_px)
 }
@@ -648,12 +663,13 @@ PALETTE_BANG_USAGE :: "!palette [audit [screen] | pass | force <name|rotate|off>
 //                          how many pixels of a differ from b put through
 //                          the palette (two snaps, one forced)
 // An audit lists, per screen, every colour on the canvas that is not one of
-// the sixteen slots (NONSLOT: colour, pixels, the box it lies in) and how many
-// colours are shown after the pass, and ends `(FAIL)` if there were any.
+// the game's slots (NONSLOT: colour, pixels, the box it lies in; a key past
+// the game's pixel limit is one) and how many colours are shown after the
+// pass, and ends `(FAIL)` if there were any.
 palette_bang :: proc(w: ^World, arg: string) -> string {
 	if len(w.scenes) == 0 do return "no rooms"
 	args := strings.fields(arg, context.temp_allocator)
-	size := w.assets.palette_slots if w.assets != nil && w.assets.palette_slots > 0 else PALETTE_SLOTS
+	size := assets_slots(w.assets)
 	// The title is drawn by run_game after the script, with its own palette
 	// (menu_palette): it says it there, on its `[title: ...; palette ...]` line.
 	if title_harness.on && (len(args) == 0 || args[0] == "audit") {
@@ -697,7 +713,7 @@ palette_bang :: proc(w: ^World, arg: string) -> string {
 		p := screen_palette_now(w, &say)
 		img := screen_canvas_image(w)
 		defer rl.UnloadImage(img)
-		r := palette_audit_image(img, p, context.temp_allocator)
+		r := palette_audit_image(img, p, assets_slots(w.assets), context.temp_allocator)
 		palette_report_text(b, strings.to_string(say), r)
 		screens^ += 1
 		if len(r.strays) > 0 do failed^ += 1
@@ -730,7 +746,8 @@ palette_pass_bang :: proc(w: ^World) -> string {
 	defer rl.UnloadImage(canvas)
 	b := strings.builder_make(context.temp_allocator)
 	strings.write_string(&b, "the pass against palette_apply")
-	tries := [2]Palette{p, palette_rotated()}
+	size := assets_slots(w.assets)
+	tries := [2]Palette{p, palette_rotated(size)}
 	for q, k in tries {
 		got := pass_read(q)
 		defer rl.UnloadImage(got)
@@ -742,7 +759,7 @@ palette_pass_bang :: proc(w: ^World) -> string {
 		if n < 0 do fmt.sbprintf(&b, "\n    pass, %v: could not read the screen back", which)
 		else do fmt.sbprintf(&b, "\n    pass, %v: %v px differ from the CPU twin", which, n)
 	}
-	fmt.sbprintf(&b, "\n    pass, shapes in every slot, every slot moved: %v px differ", pass_shapes_differing(palette_rotated()))
+	fmt.sbprintf(&b, "\n    pass, shapes in every slot, every slot moved: %v px differ", pass_shapes_differing(palette_rotated(size)))
 	return strings.to_string(b)
 }
 
@@ -757,7 +774,7 @@ palette_force_bang :: proc(w: ^World, what: string) -> string {
 	p: Palette
 	switch what {
 	case "rotate":
-		p = palette_rotated()
+		p = palette_rotated(assets_slots(w.assets))
 	case "default":
 		p, _ = palette_default(w.assets)
 	case:
@@ -769,7 +786,7 @@ palette_force_bang :: proc(w: ^World, what: string) -> string {
 	palette_force.on, palette_force.palette = true, p
 	palette_force.name_n = copy(palette_force.name[:], what)
 	w.screen_palette = forced_screen
-	size := w.assets.palette_slots if w.assets != nil && w.assets.palette_slots > 0 else PALETTE_SLOTS
+	size := assets_slots(w.assets)
 	return fmt.tprintf("forced %v: %v", what, palette_text(p, size = size))
 }
 
@@ -779,7 +796,7 @@ palette_compare_bang :: proc(w: ^World, a_path, b_path, through: string) -> stri
 	p: Palette
 	switch through {
 	case "rotate":
-		p = palette_rotated()
+		p = palette_rotated(assets_slots(w.assets))
 	case "default":
 		p, _ = palette_default(w.assets)
 	case:

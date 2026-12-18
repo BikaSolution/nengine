@@ -166,17 +166,19 @@ palette_mode_from_name :: proc(s: string) -> (Palette_Mode, bool) {
 	return .VGA, false
 }
 
-// The colours a mode offers to paint with. bEGA and fEGA offer their whole
-// gamut; VGA's gamut is 262144 colours, so what it offers is a starter set and
-// the rest is picked by hand.
+// The colours a mode offers to paint with. bEGA offers the game's slots
+// (`slots`, its pixel limit: the keys, slot_key) and fEGA its whole gamut;
+// VGA's gamut is 262144 colours, so what it offers is a starter set and the
+// rest is picked by hand.
 //
 // Fills the caller's buffer rather than allocating, because this is called
 // every frame by a palette strip that redraws itself.
-palette_swatches :: proc(m: Palette_Mode, buf: ^[64]rl.Color) -> []rl.Color {
+palette_swatches :: proc(m: Palette_Mode, buf: ^[64]rl.Color, slots: int) -> []rl.Color {
 	switch m {
 	case .BEGA:
-		copy(buf[:16], BEGA[:])
-		return buf[:16]
+		n := clamp(slots, 1, CANVAS_SLOTS)
+		copy(buf[:n], SLOT_KEYS[:n])
+		return buf[:n]
 	case .FEGA:
 		buf^ = fega_palette()
 		return buf[:]
@@ -226,19 +228,20 @@ VGA_STARTER := [32]rl.Color {
 	{236, 226, 196, 255},
 }
 
-// Whether a mode permits this colour.
+// Whether a mode permits this colour. In bEGA, the colour must be one of the
+// game's `slots` slots (its pixel limit).
 //
 // Transparent is permitted everywhere, because slot 0 of every palette is
 // transparent and that is the format, not a colour choice. Part-way alpha is
 // permitted nowhere: none of these cards had any, and a sprite that half
 // dissolves is a thing you did by accident.
-palette_mode_allows :: proc(m: Palette_Mode, c: rl.Color) -> bool {
+palette_mode_allows :: proc(m: Palette_Mode, c: rl.Color, slots: int) -> bool {
 	if c.a == 0 do return true
 	if c.a != 255 do return false
 	switch m {
 	case .BEGA:
-		for b in BEGA do if b == c do return true
-		return false
+		s, is_slot := palette_slot(c)
+		return is_slot && s < slots
 	case .FEGA:
 		_, ok := ega_index(c)
 		return ok
@@ -248,18 +251,18 @@ palette_mode_allows :: proc(m: Palette_Mode, c: rl.Color) -> bool {
 	return false
 }
 
-// The nearest colour the mode does permit. Distance is measured in linear
-// light, because sRGB numbers are perceptual and averaging or comparing them
-// arithmetically gets dark tones wrong — and dark tones are where all the
-// shading lives.
-palette_mode_snap :: proc(m: Palette_Mode, c: rl.Color) -> rl.Color {
+// The nearest colour the mode does permit (in bEGA, of the game's `slots`).
+// Distance is measured in linear light, because sRGB numbers are perceptual
+// and averaging or comparing them arithmetically gets dark tones wrong — and
+// dark tones are where all the shading lives.
+palette_mode_snap :: proc(m: Palette_Mode, c: rl.Color, slots: int) -> rl.Color {
 	if c.a == 0 do return {0, 0, 0, 0}
 	if m == .VGA do return vga_quantise({c.r, c.g, c.b, 255})
 
 	buf: [64]rl.Color
 	want := linear_of(c)
 	best, best_d := rl.Color{}, max(f32)
-	for cand in palette_swatches(m, &buf) {
+	for cand in palette_swatches(m, &buf, slots) {
 		have := linear_of(cand)
 		dr, dg, db := want[0] - have[0], want[1] - have[1], want[2] - have[2]
 		if d := dr * dr + dg * dg + db * db; d < best_d do best, best_d = cand, d
@@ -455,49 +458,142 @@ ramp_named :: proc(ramps: []Ramp, name: string) -> ^Ramp {
 // and a game sets the sixteen for each screen: a dusk street, a lamplit room
 // and a moonlit yard each get their own.
 //
-// Here, a picture is drawn in *slots*. A slot is one of the sixteen bEGA
-// colours: BEGA[i] is slot i, and every picture already stores only these.
-// The canvas holds slots, and one last pass (screen_palette.odin) shows slot i
-// as `ega_colour(palette[i])`. Any other colour on the canvas passes through
-// that pass unchanged (`!palette audit` lists them). Under the default palette
-// every slot looks exactly as it is stored.
+// Here, a picture is drawn in *slots*. A slot is held on the canvas as its
+// key (SLOT_KEYS): the first sixteen are the bEGA colours, BEGA[i], which is
+// what every picture of a sixteen-slot game already stores. The canvas holds
+// slots, and one last pass (screen_palette.odin) shows slot i as
+// `ega_colour(palette[i])`. Any other colour on the canvas passes through
+// that pass unchanged (`!palette audit` lists them). Under the default
+// palette every slot looks as it is stored.
 //
 // A palette is one EGA number, 0 to 63, a slot, in slot order. How many slots
-// a palette has is one named value, PALETTE_SLOTS (sixteen, as the card had);
-// the type holds up to PALETTE_SLOTS_MAX, so a later game may be given more
-// (`Assets.palette_slots`) without the files or the shader changing shape.
-// The canvas can hold only CANVAS_SLOTS of them today: slot i is BEGA[i].
+// a game's palettes have is its pixel limit (Limits, `game.limits`): 4 bits
+// is sixteen, as the card had; 5 is 32; 6 is 64. The type holds
+// PALETTE_SLOTS_MAX, so the files and the shader never change shape.
 Palette :: [PALETTE_SLOTS_MAX]u8
 
 // The most slots any palette may have: every colour the card can make.
 PALETTE_SLOTS_MAX :: 64
 
-// How many slots a palette has, unless a game says otherwise.
+// How many slots a palette has when a game says nothing: a pixel limit of 4.
 PALETTE_SLOTS :: 16
 
-// How many slots the canvas can tell apart: the colours a slot is drawn in
-// (BEGA). A slot past these needs a colour of its own on the canvas first.
-// Until that table (SLOT_KEYS) is built, a game's palettes have exactly
-// these (assets_load_palette refuses any other Assets.palette_slots).
-CANVAS_SLOTS :: len(BEGA)
+// How many slots the canvas can tell apart: one key each (SLOT_KEYS), for
+// every game. A game's own limit is checked where its pictures and palettes
+// are read, and by the audit; the pass maps every key.
+CANVAS_SLOTS :: len(SLOT_KEYS)
 
 // The colour slot `i` is held as on the canvas: its key. Every reader of the
 // canvas (the pass, palette_slot, a `pal X n` legend) goes through this one
-// table, so giving a game more slots changes one place.
+// table.
 slot_key :: proc(i: int) -> rl.Color {
-	return BEGA[i]
+	return SLOT_KEYS[i]
 }
 
-// The card's own sixteen, the palette every slot looks as stored in. The same
-// numbers as BEGA_INDICES, as a constant (a test holds them equal); slots past
-// sixteen are 0.
+// Each slot's key. Slots 0-15 are the card's own sixteen exactly (BEGA), so a
+// sixteen-slot game's pictures are held as they always were. Slots 16-63 are
+// the rest of the card's colours in CARD_ORDER, each channel moved one step
+// off its level (0 to 1, 85 to 84, 170 to 171, 255 to 254). No EGA colour has
+// such a channel, and neither has any six-bit VGA one (vga_quantise moves all
+// four), so no bEGA, fEGA or VGA picture can hold a key by chance: only a
+// legend that names the slot can. A key is still close to what the slot shows
+// in the card's own order, so one that ever escaped the pass would look nearly
+// right rather than random. A test holds the table to that rule.
+SLOT_KEYS := [64]rl.Color {
+	{0x00, 0x00, 0x00, 255}, // 0  black
+	{0x00, 0x00, 0xAA, 255}, // 1  blue
+	{0x00, 0xAA, 0x00, 255}, // 2  green
+	{0x00, 0xAA, 0xAA, 255}, // 3  cyan
+	{0xAA, 0x00, 0x00, 255}, // 4  red
+	{0xAA, 0x00, 0xAA, 255}, // 5  magenta
+	{0xAA, 0x55, 0x00, 255}, // 6  brown
+	{0xAA, 0xAA, 0xAA, 255}, // 7  light grey
+	{0x55, 0x55, 0x55, 255}, // 8  dark grey
+	{0x55, 0x55, 0xFF, 255}, // 9  bright blue
+	{0x55, 0xFF, 0x55, 255}, // 10 bright green
+	{0x55, 0xFF, 0xFF, 255}, // 11 bright cyan
+	{0xFF, 0x55, 0x55, 255}, // 12 bright red
+	{0xFF, 0x55, 0xFF, 255}, // 13 bright magenta
+	{0xFF, 0xFF, 0x55, 255}, // 14 yellow
+	{0xFF, 0xFF, 0xFF, 255}, // 15 white
+	{0xAB, 0xAB, 0x01, 255}, // 16 ega 6
+	{0x01, 0x01, 0x54, 255}, // 17 ega 8
+	{0x01, 0x01, 0xFE, 255}, // 18 ega 9
+	{0x01, 0xAB, 0x54, 255}, // 19 ega 10
+	{0x01, 0xAB, 0xFE, 255}, // 20 ega 11
+	{0xAB, 0x01, 0x54, 255}, // 21 ega 12
+	{0xAB, 0x01, 0xFE, 255}, // 22 ega 13
+	{0xAB, 0xAB, 0x54, 255}, // 23 ega 14
+	{0xAB, 0xAB, 0xFE, 255}, // 24 ega 15
+	{0x01, 0x54, 0x01, 255}, // 25 ega 16
+	{0x01, 0x54, 0xAB, 255}, // 26 ega 17
+	{0x01, 0xFE, 0x01, 255}, // 27 ega 18
+	{0x01, 0xFE, 0xAB, 255}, // 28 ega 19
+	{0xAB, 0x54, 0xAB, 255}, // 29 ega 21
+	{0xAB, 0xFE, 0x01, 255}, // 30 ega 22
+	{0xAB, 0xFE, 0xAB, 255}, // 31 ega 23
+	{0x01, 0x54, 0x54, 255}, // 32 ega 24
+	{0x01, 0x54, 0xFE, 255}, // 33 ega 25
+	{0x01, 0xFE, 0x54, 255}, // 34 ega 26
+	{0x01, 0xFE, 0xFE, 255}, // 35 ega 27
+	{0xAB, 0x54, 0x54, 255}, // 36 ega 28
+	{0xAB, 0x54, 0xFE, 255}, // 37 ega 29
+	{0xAB, 0xFE, 0x54, 255}, // 38 ega 30
+	{0xAB, 0xFE, 0xFE, 255}, // 39 ega 31
+	{0x54, 0x01, 0x01, 255}, // 40 ega 32
+	{0x54, 0x01, 0xAB, 255}, // 41 ega 33
+	{0x54, 0xAB, 0x01, 255}, // 42 ega 34
+	{0x54, 0xAB, 0xAB, 255}, // 43 ega 35
+	{0xFE, 0x01, 0x01, 255}, // 44 ega 36
+	{0xFE, 0x01, 0xAB, 255}, // 45 ega 37
+	{0xFE, 0xAB, 0x01, 255}, // 46 ega 38
+	{0xFE, 0xAB, 0xAB, 255}, // 47 ega 39
+	{0x54, 0x01, 0x54, 255}, // 48 ega 40
+	{0x54, 0x01, 0xFE, 255}, // 49 ega 41
+	{0x54, 0xAB, 0x54, 255}, // 50 ega 42
+	{0x54, 0xAB, 0xFE, 255}, // 51 ega 43
+	{0xFE, 0x01, 0x54, 255}, // 52 ega 44
+	{0xFE, 0x01, 0xFE, 255}, // 53 ega 45
+	{0xFE, 0xAB, 0x54, 255}, // 54 ega 46
+	{0xFE, 0xAB, 0xFE, 255}, // 55 ega 47
+	{0x54, 0x54, 0x01, 255}, // 56 ega 48
+	{0x54, 0x54, 0xAB, 255}, // 57 ega 49
+	{0x54, 0xFE, 0x01, 255}, // 58 ega 50
+	{0x54, 0xFE, 0xAB, 255}, // 59 ega 51
+	{0xFE, 0x54, 0x01, 255}, // 60 ega 52
+	{0xFE, 0x54, 0xAB, 255}, // 61 ega 53
+	{0xFE, 0xFE, 0x01, 255}, // 62 ega 54
+	{0xFE, 0xFE, 0xAB, 255}, // 63 ega 55
+}
+
+// The card's sixty-four in slot order: its own sixteen first (BEGA_INDICES),
+// then the other forty-eight by DAC index. A game with more than sixteen
+// slots and no default palette of its own shows slot i as CARD_ORDER[i]
+// (palette_card), every colour once.
+CARD_ORDER := [64]u8 {
+	0, 1, 2, 3, 4, 5, 20, 7, 56, 57, 58, 59, 60, 61, 62, 63,
+	6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55,
+}
+
+// The card's own sixteen, the palette every slot of a sixteen-slot game looks
+// as stored in. The same numbers as BEGA_INDICES, as a constant (a test holds
+// them equal); slots past sixteen are 0. palette_card gives the same for any
+// size.
 PALETTE_DEFAULT :: Palette {
 	0 = 0, 1 = 1, 2 = 2, 3 = 3, 4 = 4, 5 = 5, 6 = 20, 7 = 7,
 	8 = 56, 9 = 57, 10 = 58, 11 = 59, 12 = 60, 13 = 61, 14 = 62, 15 = 63,
 }
 
-// The slot a colour is, if it is one: an exact match on red, green and blue.
-// Alpha is not part of a slot.
+// The card's own colours for a game of `slots` slots: CARD_ORDER's first
+// `slots`, the rest 0. For sixteen it is PALETTE_DEFAULT.
+palette_card :: proc(slots: int) -> (p: Palette) {
+	for i in 0 ..< clamp(slots, 0, PALETTE_SLOTS_MAX) do p[i] = CARD_ORDER[i]
+	return
+}
+
+// The slot a colour is, if it is one: an exact match on red, green and blue
+// with one of the sixty-four keys. Alpha is not part of a slot. Whether the
+// slot is within a game's limit is the caller's question.
 palette_slot :: proc(c: rl.Color) -> (slot: int, ok: bool) {
 	for i in 0 ..< CANVAS_SLOTS {
 		k := slot_key(i)
@@ -570,7 +666,7 @@ palette_faded :: proc(p: Palette, level: f32) -> (out: Palette) {
 // `palette` names it, and must be the file's own name. Each `slot <n> <EGA
 // 0-63> [what it is for]` gives one slot its colour and, after the number, an
 // optional name for the tools to show. Every slot of the game's palettes
-// (Assets.palette_slots: PALETTE_SLOTS, sixteen, unless the game says), each
+// (its pixel limit: limits_slots, sixteen unless `game.limits` says), each
 // once, and none past them.
 //
 // Comments (`#`) and blank lines are free, and kept: a tool that saves the
@@ -609,7 +705,7 @@ named_palette_destroy :: proc(p: ^Named_Palette) {
 // `.palette`); "" accepts any. `size` is how many slots the game's palettes
 // have (1 to PALETTE_SLOTS_MAX). On failure, `problem` (temp memory) is `line N:
 // what`, and nothing is left to free.
-parse_palette_file :: proc(text: string, name: string, slots := PALETTE_SLOTS) -> (p: Named_Palette, problem: string, ok: bool) {
+parse_palette_file :: proc(text: string, name: string, slots: int) -> (p: Named_Palette, problem: string, ok: bool) {
 	size := clamp(slots, 1, PALETTE_SLOTS_MAX)
 	p.size = size
 	given: [PALETTE_SLOTS_MAX]int // the line each slot was given on; 0 for not yet
@@ -694,6 +790,22 @@ palette_file_text :: proc(p: Named_Palette, allocator := context.temp_allocator)
 	return strings.to_string(b)
 }
 
+// The size a palette file gives, by its highest slot: 16, 32 or 64 (a game's
+// sizes). For reading a palette with no game to size it: one that comes from
+// a smaller game (nart palette new), or one read while the game's limits
+// file is broken.
+palette_file_size :: proc(text: string) -> int {
+	top := 0
+	rest := text
+	for raw in strings.split_lines_iterator(&rest) {
+		words := strings.fields(raw, context.temp_allocator)
+		if len(words) < 2 || words[0] != "slot" do continue
+		if n, ok := strconv.parse_int(words[1], 10); ok do top = max(top, n)
+	}
+	for size := PALETTE_SLOTS; size < PALETTE_SLOTS_MAX; size *= 2 do if top < size do return size
+	return PALETTE_SLOTS_MAX
+}
+
 // Loads one .palette into the assets. A bad file, or a second file of a
 // name already loaded, is a problem noted (and said on stderr) for
 // load_scenes to fail on; false then.
@@ -704,19 +816,22 @@ assets_load_palette :: proc(a: ^Assets, path: string) -> bool {
 		fmt.eprintfln("palette: %v", what)
 		append(&a.palette_problems, strings.clone(what))
 	}
-	// More slots than the canvas holds would load and then show black, and
-	// fewer would leave the rest black: refused until SLOT_KEYS is built.
-	if a.palette_slots != 0 && a.palette_slots != CANVAS_SLOTS {
-		note(a, fmt.tprintf("%v: this game asks for %v slots a palette, and the canvas holds %v (CANVAS_SLOTS) until SLOT_KEYS is built", path, a.palette_slots, CANVAS_SLOTS))
-		return false
-	}
 	text, read := read_data_file(path)
 	if !read {
 		note(a, fmt.tprintf("%v: could not read it", path))
 		return false
 	}
-	p, problem, ok := parse_palette_file(text, name, a.palette_slots if a.palette_slots > 0 else PALETTE_SLOTS)
+	// With a limits file that did not read, a palette is read at its own size:
+	// the limits file's fault is the one said (assets_load_folder).
+	size := assets_slots(a)
+	if a.limits_broken do size = palette_file_size(text)
+	p, problem, ok := parse_palette_file(text, name, size)
 	if !ok {
+		// A slot past sixteen in a folder with no game.limits: said, as a
+		// picture's is (slot_past_limit).
+		if !a.limits.found && !a.limits_broken && strings.contains(problem, "is past this game's") && strings.has_suffix(problem, ")") {
+			problem = fmt.tprintf("%v; pixel limit %v: no game.limits)", problem[:len(problem) - 1], slot_bits(size))
+		}
 		note(a, fmt.tprintf("%v: %v", path, problem))
 		return false
 	}
@@ -741,16 +856,23 @@ palette_named :: proc(a: ^Assets, name: string) -> (Palette, bool) {
 	return p, false
 }
 
-// The palette a screen that names none is shown in: the one the game names
-// (Assets.palette_default), else its `default.palette` if it has one, else
-// the card's own sixteen, PALETTE_DEFAULT. `name` is the palette's, or "" for
-// the built-in one. Every fallback in the engine comes through here.
+// The palette a screen that names none is shown in: the one the game's
+// limits name (`default_palette`), else its `default.palette` if it has one,
+// else the card's own colours at the game's size (palette_card: for sixteen,
+// PALETTE_DEFAULT). `name` is the palette's, or "" for the built-in one.
+// Every fallback in the engine comes through here.
 palette_default :: proc(a: ^Assets) -> (p: Palette, name: string) {
 	if a != nil {
-		want := a.palette_default if a.palette_default != "" else "default"
+		want := a.limits.default_palette if a.limits.default_palette != "" else "default"
 		if np, has := a.palettes[want]; has do return np.palette, want
 	}
-	return PALETTE_DEFAULT, ""
+	return palette_card(assets_slots(a)), ""
+}
+
+// How many slots the game's pictures and palettes have (its pixel limit);
+// sixteen with no assets.
+assets_slots :: proc(a: ^Assets) -> int {
+	return limits_slots(a.limits) if a != nil else PALETTE_SLOTS
 }
 
 

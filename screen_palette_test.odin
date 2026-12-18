@@ -63,8 +63,8 @@ said :: proc(w: ^World) -> string {
 the_default_palette_shows_every_slot_as_stored :: proc(t: ^testing.T) {
 	def := PALETTE_DEFAULT
 	for n, i in BEGA_INDICES do testing.expect_value(t, def[i], n)
-	for n in def[CANVAS_SLOTS:] do testing.expect_value(t, n, 0)
-	testing.expect_value(t, PALETTE_SLOTS, CANVAS_SLOTS) // a sixteen-slot game: every slot one the canvas holds
+	for n in def[PALETTE_SLOTS:] do testing.expect_value(t, n, 0)
+	testing.expect_value(t, palette_card(PALETTE_SLOTS), PALETTE_DEFAULT) // a sixteen-slot game's card is the default
 	shown := palette_colours(PALETTE_DEFAULT)
 	for c, i in BEGA {
 		testing.expect_value(t, slot_key(i), c)
@@ -118,7 +118,7 @@ the_cpu_twin_maps_a_picture :: proc(t: ^testing.T) {
 
 @(test)
 a_palette_file_is_read_and_written :: proc(t: ^testing.T) {
-	p, problem, ok := parse_palette_file(NIGHT_TEST_FILE, "yard_night")
+	p, problem, ok := parse_palette_file(NIGHT_TEST_FILE, "yard_night", PALETTE_SLOTS)
 	testing.expect(t, ok, problem)
 	defer named_palette_destroy(&p)
 	testing.expect_value(t, p.name, "yard_night")
@@ -128,7 +128,7 @@ a_palette_file_is_read_and_written :: proc(t: ^testing.T) {
 	testing.expect_value(t, p.slots[15], "white")
 
 	text := palette_file_text(p)
-	again, problem2, ok2 := parse_palette_file(text, "yard_night")
+	again, problem2, ok2 := parse_palette_file(text, "yard_night", PALETTE_SLOTS)
 	testing.expect(t, ok2, problem2)
 	defer named_palette_destroy(&again)
 	testing.expect_value(t, again.palette, night_test())
@@ -141,7 +141,7 @@ a_palette_file_is_read_and_written :: proc(t: ^testing.T) {
 	notes := "# a header\n\npalette notes # a note after the name\n# the dark ones\nslot 0 0\n" +
 		"slot 1 1 # blue\nslot 2 2\nslot 3 3\nslot 4 4\nslot 5 5\nslot 6 20\nslot 7 7\nslot 8 56\n" +
 		"slot 9 57\nslot 10 58\nslot 11 59\nslot 12 60\nslot 13 61\nslot 14 62\nslot 15 63\n# the end\n"
-	n, problem3, ok3 := parse_palette_file(notes, "notes")
+	n, problem3, ok3 := parse_palette_file(notes, "notes", PALETTE_SLOTS)
 	testing.expect(t, ok3, problem3)
 	defer named_palette_destroy(&n)
 	testing.expect_value(t, palette_file_text(n), notes)
@@ -164,7 +164,7 @@ a_bad_palette_file_says_which_line :: proc(t: ^testing.T) {
 		{"slot 0 0\n", "no `palette <name>` line"},
 	}
 	for c in cases {
-		_, problem, ok := parse_palette_file(c.text, "yard_night")
+		_, problem, ok := parse_palette_file(c.text, "yard_night", PALETTE_SLOTS)
 		testing.expect(t, !ok, c.want)
 		testing.expectf(t, strings.has_prefix(problem, c.want) || strings.contains(problem, c.want), "%q: wanted %q", problem, c.want)
 	}
@@ -277,7 +277,7 @@ a_cut_and_a_picture_name_their_palette :: proc(t: ^testing.T) {
 	testing.expect_value(t, d2.own_palette, "yard_night")
 
 	// A slot legend with a comment after it, or a separator before it, is
-	// the slot; one past the canvas's slots, or with no colour at all, fails
+	// the slot; one past the canvas's sixty-four, or with no colour at all, fails
 	// the file (never a silent transparent).
 	Legend :: struct {
 		line: string,
@@ -285,7 +285,7 @@ a_cut_and_a_picture_name_their_palette :: proc(t: ^testing.T) {
 	}
 	// The slot is the first word after the key; anything after it is a
 	// comment, numbers in it too.
-	for l in ([]Legend{{"pal b 6 # brown", true}, {"pal b # 6", true}, {"pal b 6 # was 12", true}, {"pal b 6 # brown, dark", true}, {"pal b 6 7", false}, {"pal b 16", false}, {"pal b #", false}, {"pal b # brown", false}, {"pal b", false}, {"pal b 1,2", false}}) {
+	for l in ([]Legend{{"pal b 6 # brown", true}, {"pal b # 6", true}, {"pal b 6 # was 12", true}, {"pal b 6 # brown, dark", true}, {"pal b 6 7", false}, {"pal b 64", false}, {"pal b #", false}, {"pal b # brown", false}, {"pal b", false}, {"pal b 1,2", false}}) {
 		sprite, loaded := parse_sprite_data(fmt.tprintf("sprite card\nsize 1 1\n%v\nframe 0\nb\n", l.line))
 		testing.expectf(t, loaded == l.ok, "%q: loaded %v", l.line, loaded)
 		if loaded do testing.expect_value(t, sprite.palette[0].color, BEGA[6]) // `b`, the file's first
@@ -312,7 +312,7 @@ the_audit_finds_colours_that_are_not_slots :: proc(t: ^testing.T) {
 	px[5 * 10 + 7] = {10, 9, 12, 128} // alpha is not part of a colour
 	px[9 * 10 + 9] = {1, 2, 3, 255}
 
-	r := palette_audit_image(img, PALETTE_DEFAULT)
+	r := palette_audit_image(img, PALETTE_DEFAULT, PALETTE_SLOTS)
 	defer palette_report_destroy(&r)
 	testing.expect_value(t, len(r.strays), 2)
 	testing.expect_value(t, r.strays[0].colour, rl.Color{10, 9, 12, 255})
@@ -324,7 +324,7 @@ the_audit_finds_colours_that_are_not_slots :: proc(t: ^testing.T) {
 
 	clean := rl.GenImageColor(4, 4, BEGA[2])
 	defer rl.UnloadImage(clean)
-	c := palette_audit_image(clean, PALETTE_DEFAULT)
+	c := palette_audit_image(clean, PALETTE_DEFAULT, PALETTE_SLOTS)
 	defer palette_report_destroy(&c)
 	testing.expect_value(t, len(c.strays), 0)
 	testing.expect_value(t, c.shown, 1)
@@ -547,16 +547,17 @@ the_game_names_its_default :: proc(t: ^testing.T) {
 
 	// The game may name another, and a name with no file fails the load.
 	add_palette(&a, "house", moved(9, 1))
-	a.palette_default = "house"
+	a.limits.default_palette = "house"
 	testing.expect_value(t, screen_palette_now(&w), moved(9, 1))
 	testing.expect_value(t, said(&w), "room shed day (default: house)")
 	_, fine := palette_names_check(&w, &a)
 	testing.expect(t, fine)
-	a.palette_default = "hous"
+	a.limits.default_palette = "hous"
+	a.limits.default_line = 3
 	problem, fine2 := palette_names_check(&w, &a)
 	testing.expect(t, !fine2)
-	testing.expect_value(t, problem, "the game's default palette is hous, and there is no hous.palette")
-	a.palette_default = ""
+	testing.expect_value(t, problem, "game.limits: line 3: default_palette hous: there is no hous.palette")
+	a.limits.default_palette = ""
 }
 
 // A peep: the aperture's palette, else its painted far half's own, else the
@@ -731,9 +732,8 @@ a_fade_steps_through_the_cards_colours :: proc(t: ^testing.T) {
 	}
 }
 
-// The palette's size is one value: sixteen for a sixteen-slot game, up to
-// sixty-four for a game that asks (Assets.palette_slots), though only
-// sixteen loads until SLOT_KEYS is built.
+// The palette's size is the game's pixel limit: sixteen for a sixteen-slot
+// game, 32 or 64 for one whose `game.limits` says.
 @(test)
 a_palette_file_has_the_games_number_of_slots :: proc(t: ^testing.T) {
 	text :: proc(n: int) -> string {
@@ -753,7 +753,7 @@ a_palette_file_has_the_games_number_of_slots :: proc(t: ^testing.T) {
 		named_palette_destroy(&p)
 		named_palette_destroy(&again)
 	}
-	_, past, ok := parse_palette_file(text(24), "wide") // a sixteen-slot game
+	_, past, ok := parse_palette_file(text(24), "wide", PALETTE_SLOTS) // a sixteen-slot game
 	testing.expect(t, !ok)
 	testing.expect_value(t, past, "line 18: slot 16 is past this game's 16 (0-15)")
 	_, short, ok2 := parse_palette_file(text(16), "wide", 24)
@@ -763,17 +763,26 @@ a_palette_file_has_the_games_number_of_slots :: proc(t: ^testing.T) {
 	testing.expect(t, !ok3)
 	testing.expect_value(t, over, "line 2: \"64\" is not a slot (0-63)")
 
-	// A game asking for more slots than the canvas holds, or fewer, loads
-	// none: they would show black.
-	for slots in ([]int{24, 8}) {
+	// A game's palettes load at its pixel limit, and a file of another size
+	// is refused with the line.
+	for bits in ([]int{4, 5, 6}) {
+		slots := 1 << uint(bits)
 		a: Assets
-		a.palette_slots = slots
+		a.limits.pixel = bits
 		dir := test_folder(t)
 		path := strings.concatenate({dir, "/wide.palette"}, context.temp_allocator)
 		testing.expect(t, os.write_entire_file(path, transmute([]u8)string(text(slots))) == nil)
-		testing.expect(t, !assets_load_palette(&a, path))
+		testing.expect(t, assets_load_palette(&a, path))
+		testing.expect_value(t, a.palettes["wide"].size, slots)
+		other := 32 if slots != 32 else 16
+		path2 := strings.concatenate({dir, "/narrow.palette"}, context.temp_allocator)
+		testing.expect(t, os.write_entire_file(path2, transmute([]u8)strings.concatenate({"palette narrow\n", text(other)[len("palette wide\n"):]}, context.temp_allocator)) == nil)
+		testing.expect(t, !assets_load_palette(&a, path2))
 		testing.expect_value(t, len(a.palette_problems), 1)
-		testing.expect(t, strings.contains(a.palette_problems[0], "until SLOT_KEYS is built"), a.palette_problems[0])
+		if len(a.palette_problems) == 1 {
+			want := "slot 16 is past this game's 16 (0-15; pixel limit 4: no game.limits)" if slots == 16 else fmt.tprintf("missing: a palette gives all %v", slots)
+			testing.expect(t, strings.contains(a.palette_problems[0], want), a.palette_problems[0])
+		}
 		w: World
 		_, fine := palette_names_check(&w, &a)
 		testing.expect(t, !fine)

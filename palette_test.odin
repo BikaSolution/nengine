@@ -112,21 +112,21 @@ a_mode_allows_its_own_gamut_and_refuses_the_others :: proc(t: ^testing.T) {
 	olive := rl.Color{0xAA, 0xAA, 0x00, 255} // fEGA, but not one of the sixteen
 	ada := rl.Color{86, 42, 30, 255}         // off the grid entirely
 
-	testing.expect(t, palette_mode_allows(.BEGA, brown))
-	testing.expect(t, !palette_mode_allows(.BEGA, olive))
-	testing.expect(t, !palette_mode_allows(.BEGA, ada))
+	testing.expect(t, palette_mode_allows(.BEGA, brown, PALETTE_SLOTS))
+	testing.expect(t, !palette_mode_allows(.BEGA, olive, PALETTE_SLOTS))
+	testing.expect(t, !palette_mode_allows(.BEGA, ada, PALETTE_SLOTS))
 
-	testing.expect(t, palette_mode_allows(.FEGA, brown))
-	testing.expect(t, palette_mode_allows(.FEGA, olive))
-	testing.expect(t, !palette_mode_allows(.FEGA, ada))
+	testing.expect(t, palette_mode_allows(.FEGA, brown, PALETTE_SLOTS))
+	testing.expect(t, palette_mode_allows(.FEGA, olive, PALETTE_SLOTS))
+	testing.expect(t, !palette_mode_allows(.FEGA, ada, PALETTE_SLOTS))
 
-	testing.expect(t, palette_mode_allows(.VGA, brown))
-	testing.expect(t, !palette_mode_allows(.VGA, ada)) // 86 is not on the six-bit grid
+	testing.expect(t, palette_mode_allows(.VGA, brown, PALETTE_SLOTS))
+	testing.expect(t, !palette_mode_allows(.VGA, ada, PALETTE_SLOTS)) // 86 is not on the six-bit grid
 
 	// Transparent is the format, not a colour choice, so every mode takes it.
-	for m in Palette_Mode do testing.expect(t, palette_mode_allows(m, rl.Color{0, 0, 0, 0}))
+	for m in Palette_Mode do testing.expect(t, palette_mode_allows(m, rl.Color{0, 0, 0, 0}, PALETTE_SLOTS))
 	// Half-dissolved is an accident in all three.
-	for m in Palette_Mode do testing.expect(t, !palette_mode_allows(m, rl.Color{0xAA, 0x55, 0, 128}))
+	for m in Palette_Mode do testing.expect(t, !palette_mode_allows(m, rl.Color{0xAA, 0x55, 0, 128}, PALETTE_SLOTS))
 }
 
 // Snapping has to be idempotent, or a file drifts a little every time it is
@@ -135,9 +135,9 @@ a_mode_allows_its_own_gamut_and_refuses_the_others :: proc(t: ^testing.T) {
 snapping_a_colour_twice_is_the_same_as_snapping_it_once :: proc(t: ^testing.T) {
 	for m in Palette_Mode {
 		for c in ([]rl.Color{{86, 42, 30, 255}, {200, 180, 40, 255}, {1, 2, 3, 255}, {255, 255, 255, 255}}) {
-			once := palette_mode_snap(m, c)
-			testing.expect_value(t, palette_mode_snap(m, once), once)
-			testing.expect(t, palette_mode_allows(m, once))
+			once := palette_mode_snap(m, c, PALETTE_SLOTS)
+			testing.expect_value(t, palette_mode_snap(m, once, PALETTE_SLOTS), once)
+			testing.expect(t, palette_mode_allows(m, once, PALETTE_SLOTS))
 		}
 	}
 }
@@ -145,11 +145,11 @@ snapping_a_colour_twice_is_the_same_as_snapping_it_once :: proc(t: ^testing.T) {
 @(test)
 snapping_finds_the_near_colour_not_merely_a_legal_one :: proc(t: ^testing.T) {
 	// Nearly bright red, and nearly EGA brown.
-	testing.expect_value(t, palette_mode_snap(.BEGA, rl.Color{250, 90, 88, 255}), BEGA[12])
-	testing.expect_value(t, palette_mode_snap(.BEGA, rl.Color{170, 90, 10, 255}), BEGA[6])
+	testing.expect_value(t, palette_mode_snap(.BEGA, rl.Color{250, 90, 88, 255}, PALETTE_SLOTS), BEGA[12])
+	testing.expect_value(t, palette_mode_snap(.BEGA, rl.Color{170, 90, 10, 255}, PALETTE_SLOTS), BEGA[6])
 	// Black and white are their own nearest in every mode.
-	testing.expect_value(t, palette_mode_snap(.BEGA, rl.Color{0, 0, 0, 255}), BEGA[0])
-	testing.expect_value(t, palette_mode_snap(.BEGA, rl.Color{255, 255, 255, 255}), BEGA[15])
+	testing.expect_value(t, palette_mode_snap(.BEGA, rl.Color{0, 0, 0, 255}, PALETTE_SLOTS), BEGA[0])
+	testing.expect_value(t, palette_mode_snap(.BEGA, rl.Color{255, 255, 255, 255}, PALETTE_SLOTS), BEGA[15])
 }
 
 @(test)
@@ -173,10 +173,10 @@ a_mode_name_survives_the_round_trip :: proc(t: ^testing.T) {
 @(test)
 the_swatches_a_mode_offers_are_all_legal_in_it :: proc(t: ^testing.T) {
 	buf: [64]rl.Color
-	testing.expect_value(t, len(palette_swatches(.BEGA, &buf)), 16)
-	testing.expect_value(t, len(palette_swatches(.FEGA, &buf)), 64)
+	testing.expect_value(t, len(palette_swatches(.BEGA, &buf, PALETTE_SLOTS)), 16)
+	testing.expect_value(t, len(palette_swatches(.FEGA, &buf, PALETTE_SLOTS)), 64)
 	for m in Palette_Mode {
-		for c in palette_swatches(m, &buf) do testing.expect(t, palette_mode_allows(m, c))
+		for c in palette_swatches(m, &buf, PALETTE_SLOTS) do testing.expect(t, palette_mode_allows(m, c, PALETTE_SLOTS))
 	}
 }
 
@@ -232,7 +232,7 @@ a_sprites_mode_survives_saving_and_loading :: proc(t: ^testing.T) {
 	for m in Palette_Mode {
 		d := sprite_data_new("x", 2, 1, 1)
 		defer sprite_data_destroy(&d)
-		sprite_data_set_mode(&d, m)
+		sprite_data_set_mode(&d, m, PALETTE_SLOTS)
 
 		back, ok := parse_sprite_data(sprite_data_text(&d, context.temp_allocator))
 		testing.expect(t, ok)
@@ -263,20 +263,20 @@ a_characters_mode_survives_and_reaches_every_pose :: proc(t: ^testing.T) {
 bega_seeds_the_same_sixteen_slots_every_time :: proc(t: ^testing.T) {
 	d := sprite_data_new("x", 1, 1, 1)
 	defer sprite_data_destroy(&d)
-	sprite_data_set_mode(&d, .BEGA)
+	sprite_data_set_mode(&d, .BEGA, PALETTE_SLOTS)
 
 	testing.expect_value(t, len(d.palette), 17) // transparent, then sixteen
 	testing.expect_value(t, d.palette[0].color, rl.Color{0, 0, 0, 0})
 	for want, i in BEGA do testing.expect_value(t, d.palette[i + 1].color, want)
 
 	// Setting it twice does not seed it twice.
-	sprite_data_set_mode(&d, .BEGA)
+	sprite_data_set_mode(&d, .BEGA, PALETTE_SLOTS)
 	testing.expect_value(t, len(d.palette), 17)
 
 	// fEGA and VGA start empty and gain colours as they are painted.
 	e := sprite_data_new("y", 1, 1, 1)
 	defer sprite_data_destroy(&e)
-	sprite_data_set_mode(&e, .FEGA)
+	sprite_data_set_mode(&e, .FEGA, PALETTE_SLOTS)
 	testing.expect_value(t, len(e.palette), 1)
 }
 
@@ -296,7 +296,7 @@ offending_colours_are_reported_rather_than_refused :: proc(t: ^testing.T) {
 
 	bad: [dynamic]u8
 	defer delete(bad)
-	sprite_data_offenders(&d, &bad)
+	sprite_data_offenders(&d, &bad, PALETTE_SLOTS)
 	testing.expect_value(t, len(bad), 1) // slot 1 only: 170,85,0 IS bEGA brown
 	testing.expect_value(t, bad[0], u8(1))
 }
@@ -311,7 +311,7 @@ snapping_collapses_duplicates_and_takes_the_pixels_with_it :: proc(t: ^testing.T
 	testing.expect(t, ok)
 	defer sprite_data_destroy(&d)
 
-	testing.expect_value(t, sprite_data_snap_to_mode(&d), 2) // two whites became one
+	testing.expect_value(t, sprite_data_snap_to_mode(&d, PALETTE_SLOTS), 2) // two whites became one
 
 	white, black := sprite_data_at(&d, 0, 0, 0)^, sprite_data_at(&d, 0, 2, 0)^
 	testing.expect_value(t, sprite_data_at(&d, 0, 1, 0)^, white) // both whites, one slot
@@ -321,6 +321,6 @@ snapping_collapses_duplicates_and_takes_the_pixels_with_it :: proc(t: ^testing.T
 
 	bad: [dynamic]u8
 	defer delete(bad)
-	sprite_data_offenders(&d, &bad)
+	sprite_data_offenders(&d, &bad, PALETTE_SLOTS)
 	testing.expect_value(t, len(bad), 0)
 }

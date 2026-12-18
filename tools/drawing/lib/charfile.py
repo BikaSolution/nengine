@@ -9,11 +9,16 @@ A grid spec on a command line is `path/file.char:part` (frame 0 of that part), `
 comments, blank lines skipped), keyed as the sixteen slots below unless a .char's legends are given.
 Any other nengine file (`# nengine ...` on its first line) is refused, never read as rows.
 
-Slots and palettes (nengine palette.odin): a picture stores slots, each held as one of the sixteen
-colours below (SLOTS), and the screen's palette (a `.palette` file: sixteen EGA numbers) says what
-each slot looks like. `--palette <file.palette>` on any script here shows the slots through that
-palette (`through`); without it they show as the card's own sixteen (DEFAULT_PALETTE), which is the
-same as stored. New .char files are written with slot legends (`pal X 6`).
+Slots and palettes (nengine palette.odin): a picture stores slots, each held as its key (SLOTS:
+slots 0-15 the sixteen colours below, 16-63 the rest of the card nudged off the EGA grid), and the
+screen's palette (a `.palette` file: one EGA number a slot) says what each slot looks like.
+`--palette <file.palette>` on any script here shows the slots through that palette (`through`);
+without it a helper knows no game and shows every slot in the card's own colour (CARD), which for
+slots 0-15 is the same as stored. New .char files are written with slot legends (`pal X 6`).
+
+Limits (nengine limits.odin): a game's `assets/game.limits` says how many slots its pictures and
+palettes have (`pixel_limit 4`, 5 or 6: 16, 32 or 64) and the bits of colour a slot shows
+(`palette_limit 6`, the only one built). A .palette is read at its game's size (game_limits).
 """
 import os
 import shutil
@@ -27,8 +32,31 @@ BEGA = {
     '&': (85, 85, 85), '$': (85, 85, 255), '@': (85, 255, 85), 'A': (85, 255, 255),
     'B': (255, 85, 85), 'C': (255, 85, 255), 'D': (255, 255, 85), 'E': (255, 255, 255),
 }
-# The same sixteen in slot order: slot i is SLOTS[i] (nengine palette.odin, slot_key).
-SLOTS = list(BEGA.values())
+# The card's sixty-four in slot order (nengine CARD_ORDER): its own sixteen, then the rest by number.
+CARD = [0, 1, 2, 3, 4, 5, 20, 7, 56, 57, 58, 59, 60, 61, 62, 63]
+CARD += [n for n in range(64) if n not in CARD]
+
+
+def ega_rgb(n):
+    """The colour of EGA number n (0-63): two bits a channel, laid out rgbRGB (nengine ega_colour)."""
+    def ch(hi, lo):
+        return (0xAA if n >> hi & 1 else 0) + (0x55 if n >> lo & 1 else 0)
+    return (ch(2, 5), ch(1, 4), ch(0, 3))
+
+
+# Each slot's key, slot i as SLOTS[i] (nengine palette.odin, SLOT_KEYS and slot_key): 0-15 the sixteen
+# above; 16-63 the card's colour for the slot with every channel one step off its level (1, 84, 171,
+# 254), a colour no EGA or six-bit VGA picture can hold.
+SLOTS = list(BEGA.values()) + [tuple(c ^ 1 for c in ega_rgb(CARD[i])) for i in range(16, 64)]
+# The engine's legend characters, in order (nengine PALETTE_CHARS): a new bEGA picture keys slot i as
+# CHARS[i] (`sprite new`), so slot 16 is 'F' and slot 20 'K'. LEGEND is that key -> colour table for
+# all 64; BEGA is its first sixteen.
+CHARS = "#o+*=xX%&$@ABCDEFGHJKLMNPQRSTUVWZabcdefghijkmnpqrstuvwz0123456789<>[]{}()/\\|!?,;:~^"
+LEGEND = dict(zip(CHARS, SLOTS))
+# The limits a game may have (nengine limits.odin), and the file that says them.
+LIMITS_FILE = 'game.limits'
+PIXEL_LIMITS = (4, 5, 6)
+PALETTE_LIMITS = (6,)
 # Grounds to judge figures on: a mid green, the speech-box yellow, black, light sand.
 GROUNDS = {'green': (96, 140, 96), 'yellow': (255, 255, 85), 'black': (0, 0, 0),
            'sand': (220, 214, 190), 'grey': (96, 96, 96)}
@@ -61,18 +89,120 @@ def ground_slot(role, palette=None):
     return CARD_NAMES.index(role)
 
 
-def ega_rgb(n):
-    """The colour of EGA number n (0-63): two bits a channel, laid out rgbRGB (nengine ega_colour)."""
-    def ch(hi, lo):
-        return (0xAA if n >> hi & 1 else 0) + (0x55 if n >> lo & 1 else 0)
-    return (ch(2, 5), ch(1, 4), ch(0, 3))
+def game_assets(path, game=None):
+    """The assets folder of the game `path` belongs to (as nart finds it, pixel.game_assets): the nearest
+    folder called `assets` above it (up to six), else the first folder above it (up to ten) that holds
+    one; None for none. `game`, as nart's --game: a game's folder or its assets folder, whatever the
+    path (a picture written in scratch for a game)."""
+    if game:
+        inner = os.path.join(game, 'assets')
+        return os.path.abspath(inner if os.path.isdir(inner) else game)
+    at = os.path.abspath(path)
+    d = at
+    for _ in range(6):
+        up = os.path.dirname(d)
+        if up == d:
+            break
+        d = up
+        if os.path.basename(d) == 'assets':
+            return d
+    d = os.path.dirname(at)
+    for _ in range(10):
+        if os.path.isdir(os.path.join(d, 'assets')):
+            return os.path.join(d, 'assets')
+        up = os.path.dirname(d)
+        if up == d:
+            break
+        d = up
+    return None
 
 
-def read_palette(path):
+def read_limits(text, path=LIMITS_FILE):
+    """A game.limits text -> (pixel, palette, default palette name or '', the line it is on or 0),
+    checked as the engine reads it (nengine parse_limits_file), with the same words. Raises ValueError
+    `path: line N: what` (a missing line: `path: what`)."""
+    names = ('pixel_limit', 'palette_limit', 'default_palette')
+    got, at = {}, {}
+    for n, raw in enumerate(text.splitlines(), 1):
+        w = raw.split('#', 1)[0].split()
+        if not w:
+            continue
+        fail = lambda what: ValueError('%s: line %d: %s' % (path, n, what))
+        if w[0] not in names:
+            raise fail('"%s" is not a limits line (pixel_limit, palette_limit, default_palette)' % w[0])
+        if len(w) != 2:
+            raise fail('a %s line is `%s <%s>`' % (w[0], w[0], 'name' if w[0] == names[2] else 'bits'))
+        if w[0] in at:
+            raise fail('%s again (first on line %d)' % (w[0], at[w[0]]))
+        at[w[0]] = n
+        if w[0] == names[2]:
+            got[w[0]] = w[1]
+            continue
+        if not w[1] or any(c not in '0123456789' for c in w[1]):  # digits only, as the engine
+            raise fail('%s %s: not a number of bits' % (w[0], w[1]))
+        bits = int(w[1])
+        if w[0] == names[0] and bits not in PIXEL_LIMITS:
+            raise fail('pixel_limit %d: a pixel holds 4, 5 or 6 bits (16, 32 or 64 slots)' % bits)
+        if w[0] == names[1] and bits not in PALETTE_LIMITS:
+            raise fail("palette_limit %d: not built yet; the engine has only 6 (the EGA card's 64 colours)" % bits)
+        got[w[0]] = bits
+    for need in names[:2]:
+        if need not in got:
+            raise ValueError('%s: no `%s <bits>` line' % (path, need))
+    return got[names[0]], got[names[1]], got.get(names[2], ''), at.get(names[2], 0)
+
+
+def game_limits(path, game=None):
+    """The limits of the game `path` belongs to (or `game`, as game_assets): (pixel, palette, default
+    palette); (4, 6, '') for a game with no game.limits or no game at all. Raises ValueError on a file
+    that does not read, and on a default palette the game has no file for, in the engine's words
+    (limits_default_missing)."""
+    root = game_assets(path, game) if (path or game) else None
+    f = os.path.join(root, LIMITS_FILE) if root else None
+    if not f or not os.path.isfile(f):
+        return 4, 6, ''
+    pixel, palette, default, line = read_limits(open(f).read(), f)
+    if default and not game_palette_path(root, default):
+        raise ValueError('%s: line %d: default_palette %s: there is no %s.palette' % (f, line, default, default))
+    return pixel, palette, default
+
+
+def game_palette_path(root, name):
+    """The file of the palette `name` under a game's assets folder `root`, or None."""
+    for d, _, files in os.walk(root):
+        if name + '.palette' in files:
+            return os.path.join(d, name + '.palette')
+    return None
+
+
+def game_found(path, game=None):
+    """Whether the game `path` belongs to (or `game`) has a game.limits (False: 4-6 assumed, no game known)."""
+    root = game_assets(path, game) if (path or game) else None
+    return bool(root) and os.path.isfile(os.path.join(root, LIMITS_FILE))
+
+
+def game_slots(path, game=None):
+    """How many slots the pictures and palettes of the game `path` belongs to (or `game`) have: 2 to its
+    pixel limit."""
+    return 1 << game_limits(path, game)[0]
+
+
+def check_legends(path, pal, game=None):
+    """A legend in a slot past the game's (game_slots of `path`, or of `game`) raises ValueError, as the
+    engine would refuse the file. Both writers call it."""
+    size = game_slots(path, game)
+    for k, v in pal.items():
+        if v in SLOTS and SLOTS.index(v) >= size:
+            hint = '' if game_found(path, game) else ': no game.limits was found (4-6 assumed): pass `game=<folder>`'
+            raise ValueError("%s: pal %s: slot %d is past this game's %d slots%s" % (path, k, SLOTS.index(v), size, hint))
+
+
+def read_palette(path, slots=None):
     """A .palette file -> (name, numbers, slot names), checked as the engine reads it: every one of the
-    sixteen slots once, each 0-63. Comments (#) and blank lines are skipped. Raises ValueError, with
-    the file and line, on anything else."""
-    name, nums, names = None, [None] * len(SLOTS), [''] * len(SLOTS)
+    game's slots (`slots`; else its game's, game_slots) once, each 0-63. Comments (#) and blank lines
+    are skipped. Raises ValueError, with the file and line, on anything else."""
+    size = slots or game_slots(path)
+    name, nums, names = None, [None] * size, [''] * size
     for i, raw in enumerate(open(path).read().split('\n'), 1):
         line = raw.split('#', 1)[0].split()
         if not line:
@@ -81,7 +211,9 @@ def read_palette(path):
             name = line[1]
         elif line[0] == 'slot' and len(line) >= 3 and line[1].isdigit() and line[2].isdigit():
             s, n = int(line[1]), int(line[2])
-            if s >= len(SLOTS) or n > 63 or nums[s] is not None:
+            if s >= size:
+                raise ValueError("%s: line %d: slot %d is past this game's %d (0-%d)" % (path, i, s, size, size - 1))
+            if n > 63 or nums[s] is not None:
                 raise ValueError('%s: line %d: slot %d or EGA %d out of range or given twice' % (path, i, s, n))
             nums[s], names[s] = n, ' '.join(line[3:])
         else:
@@ -93,10 +225,11 @@ def read_palette(path):
 
 
 def palette_numbers(spec):
-    """--palette's value -> sixteen EGA numbers (a Palette, with its slot names): a .palette file's
-    path, or None for the card's own. Exits with a line, not a traceback, on anything else."""
+    """--palette's value -> its EGA numbers, one a slot of its game's (a Palette, with its slot names):
+    a .palette file's path, or None for the card's own. Exits with a line, not a traceback, on anything
+    else."""
     if not spec:
-        return DEFAULT_PALETTE
+        return CARD  # no game known: every slot in the card's own colour (0-15 as stored)
     if not spec.endswith('.palette') or not os.path.isfile(spec):
         raise SystemExit('--palette %s: wants a .palette file\'s path (a palette\'s name is nart\'s --seen; '
                          'the game\'s are in its assets/palettes/)' % spec)
@@ -109,19 +242,23 @@ def palette_numbers(spec):
 
 def shown(rgb, palette=None):
     """How a stored colour shows under a palette: a slot's colour becomes its EGA number's, any other
-    colour stays as it is (nengine palette_map_colour)."""
-    nums = DEFAULT_PALETTE if palette is None else palette
-    return ega_rgb(nums[SLOTS.index(rgb)]) if rgb in SLOTS else rgb
+    colour stays as it is (nengine palette_map_colour). A slot past the palette's size shows EGA 0, as a
+    palette's unset slots do; with no palette, the card's own (CARD)."""
+    if rgb not in SLOTS:
+        return rgb
+    nums = CARD if palette is None else palette
+    s = SLOTS.index(rgb)
+    return ega_rgb(nums[s] if s < len(nums) else 0)
 
 
 def through(pal, palette=None):
-    """A key -> colour legend as a screen in `palette` (sixteen EGA numbers) shows it."""
+    """A key -> colour legend as a screen in `palette` (one EGA number a slot) shows it."""
     return {k: shown(v, palette) for k, v in pal.items()}
 
 
 def add_palette_arg(ap):
     ap.add_argument('--palette', help='a .palette file to show the slots through (default: the card\'s own '
-                    'sixteen, as stored)')
+                    'colours, as stored)')
 
 
 class Char:
@@ -133,7 +270,7 @@ def pal_colour(line):
     """A `pal` line's key and colour, read as nengine reads it (asset_file.odin, palette_colour).
 
     The colour is the first word after the key, a lone `#` before it skipped (the old hand-written
-    separator): `pal o # 86,42,30,255` is that RGBA colour; `pal X n` is slot n (0-15) as stored, and
+    separator): `pal o # 86,42,30,255` is that RGBA colour; `pal X n` is slot n (0-63) as stored, and
     anything after the number must be a comment (`pal b 6 # was 12` is slot 6; `pal b 6 7` has no
     colour). No colour raises ValueError, as the engine fails the file: never a silent transparent.
     -> (key, (r, g, b)).
@@ -159,7 +296,8 @@ def _check_pal_colour():
     brown = SLOTS[6]
     for line, want in [('pal b 6 # was 12', brown), ('pal b 6 # brown, dark', brown), ('pal b # 6', brown),
                        ('pal b 6', brown), ('pal o # 86,42,30,255', (86, 42, 30)), ('pal . 0,0,0,0', (0, 0, 0)),
-                       ('pal b 6 7', None), ('pal b 16', None), ('pal b # brown', None), ('pal b', None),
+                       ('pal b 6 7', None), ('pal b 64', None), ('pal b # brown', None), ('pal b', None),
+                       ('pal b 20', SLOTS[20]),
                        ('pal b #', None), ('pal b 1,2', None)]:
         try:
             got = pal_colour(line)[1]
@@ -223,10 +361,13 @@ def read_sprite(path):
     return Sprite(name, W, H, pal, out, comments, clear)
 
 
-def write_sprite(path, name, w, h, frames, pal=None, comments=()):
+def write_sprite(path, name, w, h, frames, pal=None, comments=(), game=None):
     """frames: a list of frames, each h rows of w. Writes a minimal valid bEGA .sprite with slot
-    legends (`pal X 6`); a colour that is not a slot stays RGBA."""
+    legends (`pal X 6`); a colour that is not a slot stays RGBA. A slot past the game's (game_slots of
+    `path`, or of `game`: a game's folder, for a picture written outside it) raises ValueError, as the
+    engine would refuse the file (check_legends)."""
     pal = pal or BEGA
+    check_legends(path, pal, game)
     out = ['# nengine sprite'] + list(comments) + ['sprite %s' % name, 'size %d %d' % (w, h),
                                                    'frames %d' % len(frames), 'mode bega', 'pal . 0,0,0,0']
     out += ['pal %s %d' % (k, SLOTS.index(v)) if v in SLOTS else 'pal %s %d,%d,%d,255' % (k, *v)
@@ -237,8 +378,107 @@ def write_sprite(path, name, w, h, frames, pal=None, comments=()):
     open(path, 'w').write('\n'.join(out) + '\n')
 
 
+def _check_limits():
+    """A game's limits read as the engine reads them, and its palettes at its size. Run by make_examples.py."""
+    for bits in PIXEL_LIMITS:
+        assert read_limits('pixel_limit %d\npalette_limit 6\ndefault_palette house\n' % bits) == (bits, 6, 'house', 3)
+    for text, want in [('pixel_limit 3\npalette_limit 6', 'line 1: pixel_limit 3: a pixel holds 4, 5 or 6 bits'),
+                       ('pixel_limit 7\npalette_limit 6', 'line 1: pixel_limit 7: a pixel holds 4, 5 or 6 bits'),
+                       ('pixel_limit 4\npalette_limit 7', 'line 2: palette_limit 7: not built yet'),
+                       ('pixel_limit +5\npalette_limit 6', 'line 1: pixel_limit +5: not a number of bits'),
+                       ('pixel_limit 5_\npalette_limit 6', 'line 1: pixel_limit 5_: not a number of bits'),
+                       ('palette_limit 6', 'game.limits: no `pixel_limit <bits>` line'),
+                       ('# a comment\n\n', 'game.limits: no `pixel_limit <bits>` line')]:
+        try:
+            read_limits(text)
+            raise AssertionError(text)
+        except ValueError as e:
+            assert want in str(e), (text, str(e))
+    assert len(SLOTS) == 64 == len(set(SLOTS)) and SLOTS[:16] == list(BEGA.values())
+    assert all(c not in (0, 85, 170, 255) for k in SLOTS[16:] for c in k)
+    assert shown(SLOTS[20]) == ega_rgb(CARD[20]) and shown(SLOTS[20], DEFAULT_PALETTE) == (0, 0, 0)
+    assert palette_numbers(None) == CARD and shown(SLOTS[20], palette_numbers(None)) == ega_rgb(CARD[20])
+    assert LEGEND['F'] == SLOTS[16] and LEGEND['K'] == SLOTS[20] and list(LEGEND.values())[:16] == list(BEGA.values())
+    # The keys and the card's order are the engine's own (nengine palette.odin), not a copy that drifts.
+    keys, order = _engine_tables()
+    assert SLOTS == keys, 'charfile.SLOTS differs from SLOT_KEYS in nengine/palette.odin'
+    assert CARD == order, 'charfile.CARD differs from CARD_ORDER in nengine/palette.odin'
+    assert CHARS == _engine_chars(), 'charfile.CHARS differs from PALETTE_CHARS in nengine/palette.odin'
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, 'assets', 'palettes'))
+        pal = os.path.join(d, 'assets', 'palettes', 'wide.palette')
+        open(pal, 'w').write('palette wide\n' + ''.join('slot %d %d\n' % (i, CARD[i]) for i in range(32)))
+        assert game_assets(pal) == os.path.join(d, 'assets') and game_slots(pal) == 16
+        try:
+            read_palette(pal)
+            raise AssertionError('32 slots read in a 16-slot game')
+        except ValueError as e:
+            assert "slot 16 is past this game's 16 (0-15)" in str(e), str(e)
+        spr = os.path.join(d, 'assets', 'high.sprite')
+        chr_ = os.path.join(d, 'assets', 'high.char')
+        for write in (lambda: write_sprite(spr, 'high', 1, 1, [['K']], {'K': SLOTS[20]}),
+                      lambda: write_char(chr_, 'high', 1, 1, {'stand': ['K']}, {'K': SLOTS[20]})):
+            try:
+                write()
+                raise AssertionError('slot 20 written into a 16-slot game')
+            except ValueError as e:
+                assert "pal K: slot 20 is past this game's 16 slots: no game.limits was found (4-6 assumed): pass `game=<folder>`" in str(e), str(e)
+        open(os.path.join(d, 'assets', LIMITS_FILE), 'w').write('pixel_limit 5\npalette_limit 6\n')
+        assert game_slots(pal) == 32 and read_palette(pal)[1] == CARD[:32]
+        assert ground('slot:20', palette_numbers(pal)) == ega_rgb(CARD[20])
+        write_sprite(spr, 'high', 1, 1, [['K']], {'K': SLOTS[20]})
+        assert 'pal K 20' in open(spr).read()
+        write_char(chr_, 'high', 1, 1, {'stand': ['K']}, {'K': SLOTS[20]})
+        assert 'pal K 20' in open(chr_).read()
+        try:
+            write_char(chr_, 'high', 1, 1, {'stand': ['K']}, {'K': SLOTS[40]})
+            raise AssertionError('slot 40 written into a 32-slot game')
+        except ValueError as e:
+            assert str(e).endswith("pal K: slot 40 is past this game's 32 slots"), str(e)
+        # Outside the game (a scratch folder), named by `game=`: its folder or its assets.
+        with tempfile.TemporaryDirectory() as out:
+            loose = os.path.join(out, 'loose.sprite')
+            try:
+                write_sprite(loose, 'loose', 1, 1, [['K']], {'K': SLOTS[20]})
+                raise AssertionError('slot 20 written with no game')
+            except ValueError as e:
+                assert str(e).endswith('pass `game=<folder>`'), str(e)
+            for game in (d, os.path.join(d, 'assets')):
+                assert game_slots(loose, game) == 32 and game_found(loose, game)
+                write_sprite(loose, 'loose', 1, 1, [['K']], {'K': SLOTS[20]}, game=game)
+                write_char(os.path.join(out, 'loose.char'), 'loose', 1, 1, {'stand': ['K']}, {'K': SLOTS[20]}, game=game)
+        open(os.path.join(d, 'assets', LIMITS_FILE), 'w').write('pixel_limit 5\npalette_limit 6\ndefault_palette nosuch\n')
+        try:
+            game_limits(pal)
+            raise AssertionError('a default palette with no file read')
+        except ValueError as e:
+            assert str(e).endswith('game.limits: line 3: default_palette nosuch: there is no nosuch.palette'), str(e)
+        open(os.path.join(d, 'assets', LIMITS_FILE), 'w').write('pixel_limit 5\npalette_limit 6\ndefault_palette wide\n')
+        assert game_limits(pal) == (5, 6, 'wide')
+
+
+def _engine_tables():
+    """SLOT_KEYS and CARD_ORDER as nengine/palette.odin writes them (this file is in
+    nengine/tools/drawing/lib/)."""
+    import re
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'palette.odin')).read()
+    keys = src[src.index('SLOT_KEYS := [64]rl.Color'):]
+    keys = keys[:keys.index('\n}')]
+    keys = [tuple(int(v, 16) for v in m) for m in re.findall(r'\{(0x[0-9A-Fa-f]+), (0x[0-9A-Fa-f]+), (0x[0-9A-Fa-f]+), 255\}', keys)]
+    order = src[src.index('CARD_ORDER := [64]u8'):]
+    order = [int(v) for v in re.findall(r'\d+', order[order.index('{') + 1:order.index('}')])]
+    return keys, order
+
+
+def _engine_chars():
+    """PALETTE_CHARS as nengine/palette.odin writes it, unescaped."""
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'palette.odin')).read()
+    line = src[src.index('PALETTE_CHARS :: "') + len('PALETTE_CHARS :: "'):]
+    return line[:line.index('"\n')].replace('\\\\', '\\')
+
+
 def _check_grounds_and_sprites():
-    """The grounds that are slots follow the palette's slot names; slot:N is 0-15; a sprite written
+    """The grounds that are slots follow the palette's slot names; slot:N is one of the palette's; a sprite written
     with write_sprite reads back the same. Run by make_examples.py."""
     names = list(CARD_NAMES)
     names[13], names[14] = 'yellow', 'old yellow'
@@ -298,9 +538,11 @@ def read_char(path):
     return Char(name, W, H, pal or dict(BEGA), parts, comments)
 
 
-def write_char(path, name, w, h, parts, pal=None, comments=()):
-    """parts: dict part -> rows (each h rows of w), all frame 0. Writes a minimal valid .char."""
+def write_char(path, name, w, h, parts, pal=None, comments=(), game=None):
+    """parts: dict part -> rows (each h rows of w), all frame 0. Writes a minimal valid .char. A slot
+    past the game's (of `path`, or of `game`) raises ValueError, as write_sprite (check_legends)."""
     pal = pal or BEGA
+    check_legends(path, pal, game)
     out = ['# nengine character'] + list(comments) + ['character %s' % name, 'size %d %d' % (w, h), 'mode bega']
     # In slots (`pal X 6`, as nengine reads them); a colour that is not a slot stays RGBA.
     out += ['pal %s %d' % (k, SLOTS.index(v)) if v in SLOTS else 'pal %s %d,%d,%d,255' % (k, *v)
@@ -355,7 +597,8 @@ def load(spec, pal_from=None):
 
 def ground(name_or_rgb, palette=None):
     """A ground: a name in GROUNDS (yellow and black are slots and follow the palette: the slot the
-    palette names so, ground_slot), `slot:N` (slot N, 0-15, as the palette shows it), or a hex colour."""
+    palette names so, ground_slot), `slot:N` (slot N, one of the palette's: 0-15 with none, as the
+    palette shows it), or a hex colour."""
     if isinstance(name_or_rgb, tuple):
         return name_or_rgb
     if name_or_rgb in GROUND_ROLES:
@@ -364,8 +607,9 @@ def ground(name_or_rgb, palette=None):
         return GROUNDS[name_or_rgb]
     if name_or_rgb.startswith('slot:'):
         n = name_or_rgb[5:]
-        if not n.isdigit() or int(n) >= len(SLOTS):
-            raise SystemExit('ground %s: slot:N, 0-%d' % (name_or_rgb, len(SLOTS) - 1))
+        size = len(palette) if palette is not None else len(DEFAULT_PALETTE)
+        if not n.isdigit() or int(n) >= size:
+            raise SystemExit('ground %s: slot:N, 0-%d' % (name_or_rgb, size - 1))
         return shown(SLOTS[int(n)], palette)
     return tuple(int(name_or_rgb.lstrip('#')[i:i + 2], 16) for i in (0, 2, 4))
 
@@ -387,7 +631,7 @@ def magick(args):
 
 def render_png(rows, pal, out, bg='green', scale=1.0, palette=None):
     """rows -> out.png at scale (nearest neighbour), on a ground, the slots shown through `palette`
-    (sixteen EGA numbers; None for the card's own)."""
+    (one EGA number a slot; None for the card's own)."""
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, 'g.ppm')
         write_ppm(rows, through(pal, palette), ground(bg, palette), p)
