@@ -1,5 +1,6 @@
 package nengine
 
+import "core:fmt"
 import "core:math"
 import "core:os"
 import "core:strconv"
@@ -70,6 +71,10 @@ Menu :: struct {
 	// Draws anything else over the layers, before the title and the
 	// choices. A car going by, say. t is seconds since the menu opened.
 	extra:    proc(t: f32),
+
+	// The screen's palette before its dusk is half way and after, as
+	// `lights`, by name (screen_palette.odin). "": the default.
+	palettes: [2]string,
 
 	// A line under the choices, for when picking one couldn't be done:
 	// "nart isn't built". Empty most of the time.
@@ -186,7 +191,7 @@ draw_menu :: proc(m: ^Menu, w: ^World = nil) {
 		draw_comic_menu(m)
 		if m.about_open do draw_comic_about(m)
 		if w != nil && screen_open(w) != .None do screen_draw(w)
-		end_canvas()
+		end_canvas(palette = menu_palette(m, dusk, w.assets if w != nil else nil))
 		return
 	}
 
@@ -242,7 +247,31 @@ draw_menu :: proc(m: ^Menu, w: ^World = nil) {
 	if m.about_open do draw_boxes_about(m)
 	if w != nil && screen_open(w) != .None do screen_draw(w)
 
-	end_canvas()
+	end_canvas(palette = menu_palette(m, dusk, w.assets if w != nil else nil))
+}
+
+// The title's palette at this point of its dusk: the second once the dusk
+// is half way, as the comic's boxes change; the game's default
+// (palette_default) where none is named, or with no assets to find it in.
+menu_palette :: proc(m: ^Menu, dusk: f32, assets: ^Assets) -> Palette {
+	p, _ := palette_named(assets, menu_palette_name(m, dusk))
+	return p
+}
+
+// The name of the title's palette at this point of its dusk; "" for none.
+menu_palette_name :: proc(m: ^Menu, dusk: f32) -> string {
+	return m.palettes[1] if dusk >= 0.5 else m.palettes[0]
+}
+
+// The title's palette for the harness: `<name>: <numbers>`, or `(default:
+// <which>): <numbers>`.
+menu_palette_words :: proc(m: ^Menu, dusk: f32, assets: ^Assets) -> string {
+	name := menu_palette_name(m, dusk)
+	if name == "" {
+		_, d := palette_default(assets)
+		name = fmt.tprintf("(default: %v)", d if d != "" else "built in")
+	}
+	return fmt.tprintf("%v: %v", name, palette_text(menu_palette(m, dusk, assets)))
 }
 
 @(private)

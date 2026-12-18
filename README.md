@@ -674,7 +674,7 @@ hours and whether it was heard.
 | `World.key_sound` | A click for each key typed at the prompt. |
 | `World.note_sound` | A sound by name as a new notebook entry goes in: a pen. Not on a restore. |
 | `play(sound)` | Anything else, from game code. |
-| `ambience when=night camp_night` | A room's sound by the hour, like `desc when=`: the last line whose condition holds. It changes mid-room when a flag does — the generator stopping. |
+| `ambience when=night yard_night` | A room's sound by the hour, like `desc when=`: the last line whose condition holds. It changes mid-room when a flag does — the generator stopping. |
 | `footstep step_boards` | The floor's own footstep, instead of the player's. |
 | `play_sound(w, name)` | One of the game's sounds by name, once (`World.assets` must be set). Silent if there is none. |
 | `play_music(w, name, loop, volume, duck)` | Music over the room, streamed from its file: a cue once, or a bed until `stop_music`. `duck` is how loud it goes, of itself, while a conversation is up (an eavesdrop is one), eased over a third of a second: 1 never ducks, 0.4 is a bed that gets out of the way of the words. Started under a cue (`play_over`) it waits, held. A new game and a restore stop it, before `on_clock`, which says what plays at the hour restored to. |
@@ -1662,11 +1662,265 @@ included: only her own eyes are latched.
 `!light night` in the harness shows the room you are in in that light,
 whatever the clock says.
 
+**Each light can have its own palette.** A room's `palette night yard_night`
+line names the sixteen its night painting is shown in, and more lines with
+`when=` choose among several for one light (Palettes, below), so night can be
+a palette as well as a painting. A light with no painting and no line takes
+the palette of the painting it borrows.
+
 **The light as flags.** Every time the light latches the engine sets one of
 `light_day`, `light_sunset`, `light_night`, `light_sunrise`, so an outdoor
 room's `desc when=light_night` matches the painting she is looking at, not the
 clock, which is a door ahead of it. The turn clock ignores these flags: a
 sunset is not somebody being different.
+
+## Palettes: sixteen of sixty-four, one set a screen
+
+An EGA card shows sixteen colours at a time, each one of its sixty-four, and
+a game sets the sixteen for each screen. nengine does the same
+(palette.odin, screen_palette.odin):
+
+- **A picture is drawn in slots.** A slot is one of the sixteen bEGA colours:
+  slot i is held on the canvas as its key, `slot_key(i)` (`BEGA[i]`, so slot 6
+  is brown). Every bEGA picture already stores only these, and a legend may
+  name a slot by its number: `pal X 6` loads as the same colour as
+  `pal X 170,85,0,255`.
+- **A palette is sixteen EGA numbers, one a slot**, and it is a file of its
+  own (below). A screen that names none is shown in the game's default
+  (`palette_default`, below), and under the card's own sixteen
+  (`PALETTE_DEFAULT`, the same numbers as `BEGA_INDICES`) every slot looks as
+  it is stored. An EGA number is 0-63, two bits a channel laid out `rgbRGB`,
+  and `ega_colour(n)` gives its colour (Palette modes says why brown is 20).
+- **The canvas holds slots; one last pass shows them.** Everything is drawn
+  into the canvas as before (sprites, the people's tint, the depth shaders,
+  text, a host's view). `end_canvas` then draws the canvas to the window
+  through a shader that turns each colour exactly equal to a slot's key, as
+  drawn (texel times tint), into `ega_colour(palette[i])` and passes every
+  other colour unchanged. Changing a
+  room's light or a close-up's mood swaps one table of sixteen.
+  `palette_apply` is the same rule on the CPU (the audit, the tests, every
+  picture the harness writes), and `!palette pass` holds the two equal.
+- **Nothing blends in the canvas: dither, never alpha.** A colour made by
+  alpha, or a filter, is not a slot, so it passes the palette unmapped and is
+  shown in the stored colours whatever the screen's palette is. A fade is a
+  palette that changes each frame (`palette_faded`), not a picture drawn
+  part-transparent.
+- **One palette a screen**, chosen every frame by `screen_palette_rule`, which
+  a game may replace with its own `World.screen_palette` (as it does
+  `light_tint`):
+
+| On the screen | Its palette |
+| --- | --- |
+| a room | `room_palette`: for the light it is drawn in, the last `palette <light> <name> [when=]` line whose condition holds; a light with no line and no painting of its own takes the palette of the light whose painting it borrows; else the default |
+| a game's overlay (the notebook) | its `Overlay.palette`, else the screen under it |
+| an announcement | its `palette`, else its close-up's own; else the screen under it. Over a ride too |
+| a ride | her room until the host's view first shows, then the host's room in its light |
+| a peep's close-up | its aperture's `palette=<name>`; else its painted far half's own; else the far room's in the far room's light, if that names one; else the room she stands in |
+| a conversation's close-up | the picture's own (`palette <name>` in its `.sprite`), else the default |
+| a cutscene | its `palette=<name>` on the `cut` line; else over a painted shot the shot's own or the default, over the room the room's |
+| a conversation's card | the default |
+| the title | `Menu.palettes`: before its dusk is half way, and after |
+| a logo | its picture's own, faded through `palette_faded`; else the default, faded by alpha under the card's own sixteen and through `palette_faded` under any other (`splash_fades_through`) |
+| saves, the menu bar, the death box | the room's: they are over it |
+
+The ride's host maps and the people's tint (`Palette_Map`, slot to slot) are
+drawn into the canvas before the pass, as they always were.
+
+**Choose a room's palette with `room_palette(w, sc, light)`**, which returns
+the palette, its name, the light whose line it is, and whether the file is
+loaded. **List its lines with `room_palette_lines(sc, light)`**, which needs
+no World and gives the lines for that light and the light whose lines they
+are (a borrowed painting's included), for a tool that previews a room in a
+light (nart) or offers its choices. Beyond these two only the scene file,
+`palette_names_check` and the audit's list of lights read `Scene.palettes`.
+
+**A game wraps the rule** by handling its own case and handing the rest on.
+`say`, when it is not nil, is told where the palette came from, for
+`!palette`; it is nil every frame of play, so nothing is written then:
+
+```odin
+w.screen_palette = proc(w: ^ne.World, say: ^strings.Builder) -> ne.Palette {
+    if in_the_cellar(w) {
+        if say != nil do strings.write_string(say, "the cellar")
+        p, _ := ne.palette_named(w.assets, "cellar_dark")
+        return p
+    }
+    return ne.screen_palette_rule(w, say)
+}
+```
+
+The title and an overlay name theirs in Odin:
+
+```odin
+menu.palettes = {"title_day", "title_night"} // before the dusk is half way, and after
+w.overlay = ne.Overlay{draw = draw_notebook, palette = "notebook"}
+```
+
+### Palette files
+
+```text
+# yard_night.palette — one palette, by its file name
+# nengine palette
+palette yard_night
+slot 0 0 black
+slot 1 8 the sky: blue gone grey
+slot 2 2
+...
+slot 15 63 white
+```
+
+`palette` names it and must be the file's own name. Each `slot <n> <EGA
+0-63> [what it is for]` gives one slot its colour, and the words after the
+number are a name for the tools. Every slot of the game's palettes, each once
+and none past them. Comments and blank lines are free, and a tool that saves
+the file (`palette_file_text`) writes them back where they were, the words
+after the `palette` line's name included.
+
+Everything refers to a palette by name, never by a list of sixteen numbers,
+so each palette has one source:
+
+```text
+palette night yard_night                    a scene, one line a light
+palette night yard_lamps when=lamps_lit     ...and another, chosen by a flag
+peep net5 pos=612,300 into=tent palette=net_dark       a peep
+cut arrival scene=veranda palette=dusk_warm             a cut
+palette closeup_lamp                         a .sprite's header, for a close-up
+```
+
+A scene may give one light several lines; the last whose `when=` holds is the
+one shown, as with `ambience`, so a night lit by electric light and then by
+paraffin is two lines and a flag. The plain line goes first: a `when=` line
+followed by a plain line of its light could never show, and the load fails on
+it, saying to put the plain line first.
+
+**The default.** A screen that names no palette, and any fallback in the
+engine, is shown in `palette_default(assets)`: the palette the game names in
+`Assets.palette_default`, else its `default.palette` if it has one, else the
+card's own sixteen. `!palette` says which (`(default: default)`,
+`(default: built in)`). A game sets `Assets.palette_default` before
+`load_scenes`, which checks it, and `Assets.palette_slots` before
+`assets_load_folder`, which reads each `.palette` against it.
+
+**What a new game must do: nothing.** With no `.palette` file every screen is
+the card's own sixteen and looks as it is stored. To begin: put a folder
+`palettes/` under the assets with a `default.palette`, the card's own:
+
+```text
+# default.palette — the card's own sixteen
+# nengine palette
+palette default
+slot 0 0 black
+slot 1 1 blue
+slot 2 2 green
+slot 3 3 cyan
+slot 4 4 red
+slot 5 5 magenta
+slot 6 20 brown
+slot 7 7 light grey
+slot 8 56 dark grey
+slot 9 57 bright blue
+slot 10 58 bright green
+slot 11 59 bright cyan
+slot 12 60 bright red
+slot 13 61 bright magenta
+slot 14 62 yellow
+slot 15 63 white
+```
+
+Then a second palette, and one scene line that names it for a light.
+
+**Loading.** The engine loads every `.palette` under the assets folder. A bad
+file (a slot missing or given twice, a number out of range, an unknown line,
+a second file of one name) is a load error naming the file and the line:
+`load_scenes` fails on it. So does a scene `palette` line it cannot read
+(`palette nite yard_night`), and a scene, peep, cut, picture or announcement,
+or the game's default, naming a palette with no file
+(`palette_names_check`). `run_game` runs the same check again at start, for
+the announcements a game binds after the rooms load, and checks the title's
+names: a problem there stops the game with exit status 1.
+
+**How many slots** is one value: `PALETTE_SLOTS`, sixteen, as the card had.
+The `Palette` type, the file format and the shader's tables hold sixty-four
+already (`PALETTE_SLOTS_MAX`), and a game may one day give its palettes more
+(`Assets.palette_slots`). What the canvas can hold is another matter: a slot
+is drawn as its key, and only `CANVAS_SLOTS` (sixteen) keys exist today, so a
+seventeenth slot needs a colour of its own on the canvas first (a `SLOT_KEYS`
+table behind `slot_key`). Until that is built a game that asks for any other
+number of slots loads no palette at all: more would show black, and so would
+the slots past a smaller number. Besides `SLOT_KEYS`, more than sixteen wants:
+
+- `nengine/tools/drawing/lib/charfile.py`'s `SLOTS`, a second table of keys,
+  to follow it;
+- `palette_rotated` and `menu_palette_words` to stop assuming `CANVAS_SLOTS`
+  and the default size;
+- `PALETTE_DEFAULT` to give each key past slot 15 its own number: it holds 0
+  there now.
+
+### What the palette does not reach, yet
+
+- **The tint comes first, and knows only the stored colours.** A room with no
+  painting for a light shows its borrowed painting through the game's
+  `light_tint` (night drawn as a tint), and then the palette: night twice if
+  the palette is a night one too. The recipe of one painting in four palettes
+  wants `light_tint` to return the identity where `room_palette` names a
+  palette. `palette_map_tones` measures lightness on the stored colours, not
+  on the screen's palette.
+- **The text boxes are slots too**, so a palette that moves a slot the boxes
+  use repaints every box. The built-in comic themes use: `COMIC_BEGA` 0, 4, 7,
+  8, 14 and 15; `COMIC_PARCHMENT` those and 6; `COMIC_PARCHMENT_LIT` by the
+  light, day as `COMIC_PARCHMENT`, sunset adding 12, night 1 and 11, sunrise 5
+  and 13 (twelve slots in all). The comic's theme follows the light, not the
+  screen's palette.
+- **The Boxes look, the default look, is not drawn in slots.** Its frames,
+  dims and fills are colours of their own and translucent, so they pass the
+  palette as they are, and a dim over the room shows the room behind it in
+  its stored colours.
+- **Known colours outside the slots:** `Splash.ground` and `CARD_GROUND` (both
+  `10,9,12`), and the conversation card's ink, which fades in by alpha, so
+  under a default that is not the card's own it jumps from the stored colours
+  to the palette's. A logo that names no palette fades by alpha only under the
+  card's own sixteen; under any other default it fades through the palette
+  (`splash_fades_through`), so it does not jump. These stay as they are until
+  the title, menus and cards are given palettes of their own.
+
+**The harness.** `!palette` prints the palette the screen is shown in, where
+it came from and its numbers (`room hall night: yard_night: 0 8 2 ...`), then
+`shown:`, the palette a frame drawn as play draws it actually handed the
+pass, then `window: N px differ from the CPU twin`: that frame's window, read
+back after the pass, against the canvas put through `palette_apply` with the
+shown palette. `!palette audit` draws the room she is in as play draws it (people,
+boxes, the prompt) in every light it has a painting or a palette line for;
+`!palette audit screen` audits the screen as it stands (a held peep, a cut's
+shot, a close-up, a ride glance). Each screen gets a line, `<palette>: N
+colour(s) shown, K not a slot`, and a `NONSLOT` line for each canvas colour
+that is not one of the sixteen (its colour, pixels and the box it lies in):
+such a colour passes the palette untouched, so it would be a seventeenth. The
+reply names the look it ran in and ends `(FAIL)` if there were any. On the
+title, `!palette` says the title gives its palette on its own line
+(`[title: ...; palette (default: default): 0 1 2 ...]`) and is not audited.
+`!palette pass` draws the canvas through the pass, reads it back and counts
+the pixels that differ from `palette_apply`, with the screen's palette and
+with every slot moved, then draws a rectangle of every slot through it with
+every slot moved and counts those. `!palette force
+<name|rotate|default|off>` puts one palette on
+every screen and every harness picture, and `!palette compare <a.png>
+<b.png> <name|rotate|default>` counts the pixels of one picture that differ
+from another put through a palette. A game's recipe runs the audit room by
+room.
+
+**Every picture the harness writes goes through the palette**, as the player
+would see it: `!snap`, `!crowd`, `!spots`, `!strip`, a sheet's tiles,
+`!cutsnap`, the ghost snaps of a frames run and the depth audit's pictures
+(the room's palette in the light drawn, or the screen's, or the one forced).
+It goes on when the file is written, after every pixel comparison, since two
+slots may look alike. `--shot` is the window itself.
+
+**For a tool:** `screen_pass_begin(palette)` and `screen_pass_end()` put
+textures, rectangles and text drawn between them in slot colours, with no
+blend, through the pass, as `end_canvas` does. A colour that is not exactly
+a slot's key once drawn (translucent, blended, tinted to another colour)
+passes unmapped. `nengine/tools/drawing/lib/charfile.py` reads a legend as the
+engine does, `pal X n` included, and refuses one with no colour.
 
 ## Text the font can draw
 
@@ -1766,7 +2020,7 @@ screen's east side and you are on the next screen's west side, at the
 matching place, still walking. A side is a line in the scene file
 (side.odin):
 
-```
+```text
 side north to=inside_path span=384,640
 side east  to=banda_front span=400,608 name=banda
 side south to=track span=448,576 gate=g1
@@ -2307,6 +2561,7 @@ A line starting `!` is the harness talking to the game. The engine's:
 | `!dress <group> <which>` | put a room in one of its dressings |
 | `!note <tab> <id> [@minute] <text>` | write an entry, stamped now or at a minute on the game's clock |
 | `!book [tab]` | print the notebook, or one page, as text, with each entry's `shown to` sub-lines (ne.shown) under it |
+| `!palette`, `!palette audit [screen]`, `!palette pass`, `!palette force <name\|rotate\|default\|off>`, `!palette compare a.png b.png <palette>` | the screen's palette, where it came from, what the pass was handed and how the window differs from its CPU twin; the colours on the canvas that are not slots, room by light or the screen as it stands; the pass against its CPU twin; one palette forced on everything; two pictures compared through a palette (Palettes) |
 | `!ride` | who is being ridden, what it is looking at, where the body is |
 | `!ride <host>` | go under and stay in the handover, for a `--shot` |
 | `!leave <n>` | the next conversation read out is left (Escape) on its nth line: a peep left part-way prints `[left after n line(s)]` |
@@ -2850,6 +3105,32 @@ frame 0
 ```
 
 ```text
+# closeup_lamp.sprite — a picture that fills the screen, in slots
+sprite closeup_lamp
+size 320 200
+frames 1
+mode bega
+palette lamp_warm
+pal . 0,0,0,0
+pal # 0
+pal b 6
+pal Y 14
+frame 0
+...
+```
+
+`palette <name>` in a header is the palette the picture is shown in when it
+fills the screen (a close-up, a cut's shot, a peep's painted far half, a
+logo), and so also the one it was drawn against: a tool shows it through that
+palette, and there is no second line for that; a header `palette` line that
+is not one name fails the picture. `pal b 6` names slot 6 by its
+number: the same colour as `pal b 170,85,0,255`, read the same way. The slot
+is the first word after the key, and anything after it is a comment that
+starts with `#`: `pal b 6 # was 12` is slot 6, and `pal b 6 7` fails. Nothing
+writes that form yet (the tools save RGBA), and with key colours an RGBA
+legend already is a slot.
+
+```text
 # potato.char — one person: every pose, sharing one palette
 character potato
 size 16 28
@@ -2873,9 +3154,12 @@ the speed and the stride disagree.
 ### Palette modes
 
 `mode` says which colours the picture is allowed. It constrains **authoring**,
-not rendering: the file still stores plain RGBA, the game still draws it
-without knowing, and nothing about it costs a frame. What it does is stop a
-picture quietly acquiring a colour the rest of the game cannot use.
+not rendering: the file stores its colours through its legend and nothing
+about the mode costs a frame. What it does is stop a picture quietly
+acquiring a colour the rest of the game cannot use. In `bega` the sixteen are
+also the slots of the screen's palette (Palettes): what the player sees is
+whatever the palette of the screen makes of them, so a bEGA file's colours
+are slots, not the last word on what is shown.
 
 | | |
 | --- | --- |
@@ -2884,11 +3168,14 @@ picture quietly acquiring a colour the rest of the game cannot use.
 | `vga` | six bits a channel, which is what a VGA DAC takes |
 
 A file with no `mode` line is `vga`, so everything written before modes existed
-keeps working. **Nothing is ever refused at load.** If a file says a pixel is
+keeps working. **No colour is ever refused at load.** If a file says a pixel is
 some off-grid brown then that is what the game draws — the file is the truth,
 and a loader that threw the picture away instead would lose work over a rule
 about authoring. The tools report and offer to snap; `nart mode <file>` says
-what would change before anything does.
+what would change before anything does. What is refused is a legend with no
+colour on it at all (`pal b`, `pal b # brown`, `pal b 16`): it would load as
+transparent and the picture would vanish without a word, so the file fails to
+load with the line.
 
 EGA's DAC is two bits a channel laid out `rgbRGB` — high bit `0xAA`, low bit
 `0x55`, both `0xFF` — which is why brown is index 20 and not 6.
@@ -3202,7 +3489,7 @@ painted shows up without baking first.
 
 | Call | What it does |
 | --- | --- |
-| `assets_load_folder(&a, dir, scale)` | Every asset in a folder and the folders inside it, by name: `.sprite`, `.png`, `.wav`, `.char`, `.cut` |
+| `assets_load_folder(&a, dir, scale)` | Every asset in a folder and the folders inside it, by name: `.sprite`, `.png`, `.wav`, `.char`, `.cut`, `.depth`, `.solid`, `.palette` |
 | `load_scene(path, &assets)` | A `Scene`, with its sprites and sounds looked up by name |
 | `save_scene(&scene, path)` | Writes one back out |
 | `scene_bind_trigger(&scene, "run_over", proc)` | Joins a file's `action=` to real code |
@@ -3306,7 +3593,8 @@ Not for people: somebody walking moves a canvas pixel at a time.
 | `autoplay.odin` | `--play`: the game playing a script itself, in its window, for watching; `!autoplay`, the same in the harness, undrawn |
 | `dev.odin` | `--dev`: TELEPORT and TIMETRAVEL |
 | `commands.odin` | The mechanical half of LOOK, SAVE and RESTORE |
-| `palette.odin` | Palette modes, the EGA gamut, ramps |
+| `palette.odin` | Palette modes, the EGA gamut, ramps, slots and `.palette` files |
+| `screen_palette.odin` | The screen's palette: the choice (`room_palette`, `screen_palette_rule`), the last pass in `end_canvas`, `!palette`, its audit and its proofs |
 | `data.odin` | The shared text-file format: lines, words, `key=value` |
 | `scene_file.odin` | `.scene` files |
 | `asset_file.odin` | `.sprite` files and the asset table |

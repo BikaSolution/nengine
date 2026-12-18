@@ -178,7 +178,7 @@ probe_bang :: proc(w: ^World, word, arg: string) -> (reply: string, handled: boo
 	switch word {
 	case "snap":
 		img := probe_render(w, sc, false)
-		probe_out(w, sc, img, name, debug, only_marked, nil)
+		probe_out(w, sc, img, name, debug, only_marked, nil, picture_palette(w, sc))
 		return fmt.tprintf("snapped %v", name), true
 
 	case "crowd":
@@ -198,13 +198,13 @@ probe_bang :: proc(w: ^World, word, arg: string) -> (reply: string, handled: boo
 					label = fmt.tprintf("%v.%v%v", stem, n + 1, ext)
 				}
 			}
-			probe_out(w, sc, img, label, debug, only_marked, layer)
+			probe_out(w, sc, img, label, debug, only_marked, layer, picture_palette(w, sc))
 		}
 		return fmt.tprintf("%v point(s) in %v picture(s)", len(points), len(layers)), true
 
 	case "spots":
 		img, spots := probe_spots(w, sc)
-		probe_out(w, sc, img, name, debug, only_marked, spots)
+		probe_out(w, sc, img, name, debug, only_marked, spots, picture_palette(w, sc))
 		return fmt.tprintf("%v spot(s)", len(spots)), true
 	}
 	return "", false
@@ -293,6 +293,8 @@ strip_bang :: proc(w: ^World, args: []string) -> string {
 		}
 		w.current, w.light = c.room, light
 		img := probe_render(w, sc, false)
+		// As the player would see it: the room's palette in that light.
+		palette_apply(&img, picture_palette(w, sc))
 		w.current, w.light = saved_current, saved_light
 		for &o, k in sc.objects do o.hidden = hid[k]
 		at := origin(c, lo, cw, ch)
@@ -620,10 +622,14 @@ probe_spots :: proc(w: ^World, sc: ^Scene) -> (rl.Image, []Probe_Point) {
 	return out, marks
 }
 
-// A picture to its file, or onto the open sheet; with `debug`, its marked
-// copy after it.
+// A picture to its file, or onto the open sheet, through `palette` (the
+// room's, or the screen's: as the player would see it); with `debug`, its
+// marked copy after it, the marks over the picture as shown. The palette goes
+// on here, after every pixel comparison, since two slots may look alike.
 @(private = "file")
-probe_out :: proc(w: ^World, sc: ^Scene, img: rl.Image, name: string, debug, only_marked: bool, points: []Probe_Point) {
+probe_out :: proc(w: ^World, sc: ^Scene, img: rl.Image, name: string, debug, only_marked: bool, points: []Probe_Point, palette: Palette) {
+	img := img
+	palette_apply(&img, palette)
 	marked: rl.Image
 	if debug do marked = probe_marked(w, sc, img, points)
 	if probe_sheet.open {
@@ -805,6 +811,6 @@ probe_cut_frame :: proc(w: ^World, last := false) {
 		if w.cut.scene < 0 || w.cut.scene >= len(w.scenes) do continue
 		sc := &w.scenes[w.cut.scene]
 		img := probe_render(w, sc, true)
-		probe_out(w, sc, img, fmt.tprintf("%v_%v.png", probe_cut.name, t), false, false, nil)
+		probe_out(w, sc, img, fmt.tprintf("%v_%v.png", probe_cut.name, t), false, false, nil, screen_palette_now(w))
 	}
 }

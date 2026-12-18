@@ -40,6 +40,9 @@ Announcement :: struct {
 	// As it opens, once: what the discovery writes down or awards (the game's
 	// notebook lines). nil for nothing.
 	on_play: proc(w: ^World),
+	// The screen's palette while it is up, by name (screen_palette.odin).
+	// "": the close-up's own (its file's `palette` line), else the room's.
+	palette: string,
 }
 
 // Opens the named announcement now, if it has not been shown and its

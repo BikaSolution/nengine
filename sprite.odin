@@ -25,6 +25,10 @@ Sprite :: struct {
 	holds:   []i32, // ticks per frame from the file's `frame N hold=K`; nil when every frame shows for one
 	w, h:    i32,   // one frame as painted, in art pixels. 0: the same as frame_w and frame_h
 	scale:   f32,   // canvas pixels per art pixel. 0 is 1
+	// The file's `palette <name>` line: the palette file this picture is
+	// shown in when it fills the screen (screen_palette.odin). "": the
+	// screen's rule.
+	own_palette: string,
 }
 
 // The size a stretch of `v` art pixels covers on the canvas, at `scale`: what

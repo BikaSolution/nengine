@@ -288,9 +288,14 @@ parse_character :: proc(text: string) -> (c: Character, ok: bool) {
 			if r, got := parse_ramp(l.words); got do append(&c.ramps, r)
 
 		case "pal":
-			if len(l.words) >= 2 {
-				append(&palette, Palette_Entry{l.words[0][0], palette_colour(l.words)})
+			if len(l.words) == 0 do continue
+			colour, coloured := palette_colour(l.words)
+			if !coloured {
+				fmt.eprintfln("character %v: pal %v: no colour on %q", c.name, l.words[0], raw)
+				character_destroy(&c)
+				return {}, false
 			}
+			append(&palette, Palette_Entry{l.words[0][0], colour})
 
 		case "part":
 			if len(l.words) == 0 do continue

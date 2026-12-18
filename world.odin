@@ -1,5 +1,6 @@
 package nengine
 
+import "core:strings"
 import rl "vendor:raylib"
 
 // Everything the engine runs: all the scenes, which one we're in, and the
@@ -65,6 +66,9 @@ World :: struct {
 	light:           Light,
 	on_light_now:    proc(w: ^World) -> Light,
 	light_tint:      proc(w: ^World, scene: ^Scene, light: Light) -> Palette_Map,
+	// The palette the screen is shown in this frame, and where it came from
+	// (screen_palette.odin). nil: the engine's rule, screen_palette_rule.
+	screen_palette:  proc(w: ^World, say: ^strings.Builder) -> Palette,
 
 	// Walked into a room, through one of its exits. The game's chance to start
 	// whatever happens when somebody comes in: a talk already under way, a
@@ -479,6 +483,10 @@ go_to :: proc(w: ^World, scene: int, arrive: [2]f32) {
 Overlay :: struct {
 	update: proc(w: ^World, dt: f32) -> (keep_open: bool),
 	draw:   proc(w: ^World),
+	// The palette file the sixteen slots are shown in while it is up, by
+	// name (screen_palette.odin). "": the screen under it decides (the
+	// room's, over a room).
+	palette: string,
 }
 
 open_overlay :: proc(w: ^World, o: Overlay) {

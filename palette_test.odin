@@ -11,15 +11,21 @@ import rl "vendor:raylib"
 @(test)
 a_palette_line_is_read_whatever_sits_between_the_name_and_the_colour :: proc(t: ^testing.T) {
 	plain := [?]string{"o", "86,42,30,255"}
-	testing.expect_value(t, palette_colour(plain[:]), rl.Color{86, 42, 30, 255})
+	c, ok := palette_colour(plain[:])
+	testing.expect(t, ok)
+	testing.expect_value(t, c, rl.Color{86, 42, 30, 255})
 
 	// ada.char's shape: a `#` between the two.
 	spaced := [?]string{"o", "#", "86,42,30,255"}
-	testing.expect_value(t, palette_colour(spaced[:]), rl.Color{86, 42, 30, 255})
+	c, ok = palette_colour(spaced[:])
+	testing.expect(t, ok)
+	testing.expect_value(t, c, rl.Color{86, 42, 30, 255})
 
-	// Nothing colour-shaped at all: transparent, and that is the right answer.
+	// Nothing colour-shaped at all: no colour, and the file fails to load
+	// with the line, rather than drawing as nothing.
 	none := [?]string{"o", "#"}
-	testing.expect_value(t, palette_colour(none[:]), rl.Color{})
+	_, ok = palette_colour(none[:])
+	testing.expect(t, !ok)
 }
 
 @(test)

@@ -71,15 +71,40 @@ splash_update :: proc(s: ^Splash, dt: f32) -> bool {
 	return s.t < splash_length(s)
 }
 
+// The logo's palette: its picture's own, found in the assets, and true; else
+// the game's default (palette_default), and false.
+splash_palette :: proc(s: ^Splash, assets: ^Assets) -> (Palette, bool) {
+	return palette_named(assets, s.picture.own_palette)
+}
+
+// Whether a logo fades through its palette (drawn whole, the palette stepped
+// to black) or by alpha. Through it, whenever it is shown in anything but the
+// card's own sixteen: its own palette, or a game's default that is not the
+// card's. Under the card's own the alpha fade is kept, as it always was.
+splash_fades_through :: proc(own: bool, palette: Palette) -> bool {
+	return own || palette != PALETTE_DEFAULT
+}
+
 @(private = "file")
 pressed_anything :: proc() -> bool {
 	return rl.GetKeyPressed() != .KEY_NULL || rl.IsMouseButtonPressed(.LEFT)
 }
 
-splash_draw :: proc(s: ^Splash) {
+splash_draw :: proc(s: ^Splash, assets: ^Assets) {
 	begin_canvas()
 	rl.ClearBackground(s.ground)
-	defer end_canvas()
+	// A full-screen picture: its file's own palette, or the default. One
+	// that names its own fades through it: drawn whole, its palette stepped
+	// to black and back (palette_faded), so every colour on the screen is
+	// one of the card's. One that names none does the same under a default
+	// that is not the card's own (splash_fades_through); under the card's
+	// own it fades by alpha, as it always has, and the colours between are
+	// not slots and pass as they are.
+	fade := clamp(splash_alpha(s), 0, 1)
+	palette, own := splash_palette(s, assets)
+	through := splash_fades_through(own, palette)
+	if through do palette = palette_faded(palette, fade)
+	defer end_canvas(palette = palette)
 
 	if s.picture.texture.id == 0 do return
 	w := f32(s.picture.frame_w)
@@ -96,6 +121,6 @@ splash_draw :: proc(s: ^Splash) {
 		h * scale,
 	}
 
-	a := u8(clamp(splash_alpha(s), 0, 1) * 255)
+	a := u8(255) if through else u8(fade * 255)
 	draw_sprite_pro(s.picture, 0, dst, tint = {255, 255, 255, a})
 }

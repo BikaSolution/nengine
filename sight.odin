@@ -557,6 +557,7 @@ sight_snap :: proc(w: ^World) -> int {
 	rl.EndTextureMode()
 	img := rl.LoadImageFromTexture(sight_target.texture)
 	rl.ImageFlipVertical(&img)
+	palette_apply(&img, screen_palette_now(w)) // as the player saw it
 	rl.ExportImage(img, fmt.ctprintf("%v/ghost_%03d.png", sight_watch.snaps, sight_watch.snap_n))
 	rl.UnloadImage(img)
 	return sight_watch.snap_n

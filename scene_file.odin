@@ -145,6 +145,22 @@ parse_scene :: proc(text: string, assets: ^Assets) -> (s: Scene, ok: bool) {
 		case "indoors": // a roof: the light outside changes while she is under it
 			s.indoors = true
 
+		case "palette":
+			// `palette night yard_night [when=lamps_lit]`: what the sixteen
+			// slots look like in this room in that light, by the name of a
+			// .palette file (palette.odin); for a light, the last line whose
+			// condition holds (room_palette). A line that cannot be read, or
+			// a name with no file, fails the load (load_scenes,
+			// palette_names_check).
+			light, known := light_from_word(l.words[0] if len(l.words) > 0 else "")
+			other := false
+			for p in l.pairs do if p[0] != "when" do other = true
+			if !known || len(l.words) != 2 || other {
+				append(&s.palette_bad, strings.clone(raw))
+				continue
+			}
+			append(&s.palettes, Scene_Palette{light = light, name = strings.clone(l.words[1]), only = clone_field(l, "when")})
+
 		case "ambience":
 			if len(l.words) == 0 do continue
 			a := Scene_Ambience{only = clone_field(l, "when"), name = strings.clone(l.words[0])}
@@ -247,6 +263,8 @@ parse_scene :: proc(text: string, assets: ^Assets) -> (s: Scene, ok: bool) {
 					frame = clone_field(l, "frame"),
 					near  = clone_field(l, "near"),
 				}
+				// `palette=<name>`: the close-up's own palette (screen_palette.odin).
+				o.peep.palette = clone_field(l, "palette")
 				peep_resolve_art(&o.peep, assets)
 			}
 			append(&s.objects, o)
@@ -452,6 +470,12 @@ scene_text :: proc(s: ^Scene, allocator := context.temp_allocator) -> string {
 		strings.write_byte(&b, '\n')
 	}
 	if s.indoors do strings.write_string(&b, "indoors\n")
+	for p in s.palettes {
+		fmt.sbprintf(&b, "palette %v %v", light_word(p.light), p.name)
+		if p.only != "" do fmt.sbprintf(&b, " when=%v", p.only)
+		strings.write_byte(&b, '\n')
+	}
+	for bad in s.palette_bad do fmt.sbprintf(&b, "%v\n", bad)
 	if s.depth_named do fmt.sbprintf(&b, "depth_map %v\n", s.depth_name)
 	if s.solid_named do fmt.sbprintf(&b, "solid_map %v\n", s.solid_name)
 	if len(s.ambiences) > 0 {
@@ -479,6 +503,7 @@ scene_text :: proc(s: ^Scene, allocator := context.temp_allocator) -> string {
 			if o.peep.blind != "" do fmt.sbprintf(&b, " blind=%v", o.peep.blind)
 			if o.peep.frame != "" do fmt.sbprintf(&b, " frame=%v", o.peep.frame)
 			if o.peep.near != "" do fmt.sbprintf(&b, " near=%v", o.peep.near)
+			if o.peep.palette != "" do fmt.sbprintf(&b, " palette=%v", o.peep.palette)
 		}
 		if o.sprite_name != "" do fmt.sbprintf(&b, " sprite=%v", o.sprite_name)
 		// The frame a still object shows. A peep's `frame=` is the name of its
@@ -625,6 +650,10 @@ load_scenes :: proc(w: ^World, dir: string, names: []string, assets: ^Assets) ->
 		append(&w.scenes, room)
 	}
 	if bad, fine := resolve_exits(w); !fine do return bad, false
+	// Every palette named is a file that loaded (palette.odin).
+	if assets != nil {
+		if bad, fine := palette_names_check(w, assets); !fine do return bad, false
+	}
 	return "", true
 }
 
@@ -705,6 +734,13 @@ free_scene_strings :: proc(s: ^Scene) {
 		delete(said.text)
 	}
 	delete(s.background_name)
+	for p in s.palettes {
+		delete(p.name)
+		delete(p.only)
+	}
+	delete(s.palettes)
+	for bad in s.palette_bad do delete(bad)
+	delete(s.palette_bad)
 	for d in s.drifts do delete(d.name)
 	delete(s.drifts)
 	delete(s.depth_name)
@@ -733,6 +769,7 @@ free_scene_strings :: proc(s: ^Scene) {
 		delete(o.peep.blind)
 		delete(o.peep.frame)
 		delete(o.peep.near)
+		delete(o.peep.palette)
 		for it in o.on {
 			delete(it.verb)
 			delete(it.with)

@@ -96,17 +96,22 @@ Cast_Member :: struct {
 Cutscene :: struct {
 	name:  string,
 	scene: string, // the room it plays in
+	// `cut x scene=y palette=<name>`: the palette file the sixteen slots are
+	// shown in while it plays, over the room or a shot. "": a shot's own, or
+	// the room's (screen_palette.odin).
+	palette: string,
 	people: [dynamic]Cast_Member, // `cast` in the file; `cast` is a keyword here
 	cues:  [dynamic]Cue,
 }
 
 cutscene_new :: proc(name: string) -> Cutscene {
-	return Cutscene{name = strings.clone(name), scene = strings.clone("")}
+	return Cutscene{name = strings.clone(name), scene = strings.clone(""), palette = strings.clone("")}
 }
 
 cutscene_destroy :: proc(c: ^Cutscene) {
 	delete(c.name)
 	delete(c.scene)
+	delete(c.palette)
 	for m in c.people {
 		delete(m.name)
 		delete(m.character)
@@ -179,6 +184,10 @@ parse_cutscene :: proc(text: string) -> (c: Cutscene, ok: bool) {
 			if s, has := field(l, "scene"); has {
 				delete(c.scene)
 				c.scene = strings.clone(s)
+			}
+			if s, has := field(l, "palette"); has {
+				delete(c.palette)
+				c.palette = strings.clone(s)
 			}
 
 		case "cast":
@@ -334,6 +343,7 @@ cutscene_text :: proc(c: ^Cutscene, allocator := context.temp_allocator) -> stri
 	strings.write_string(&b, "# nengine cutscene\n")
 	fmt.sbprintf(&b, "cut %v", c.name)
 	if c.scene != "" do fmt.sbprintf(&b, " scene=%v", c.scene)
+	if c.palette != "" do fmt.sbprintf(&b, " palette=%v", c.palette)
 	strings.write_string(&b, "\n\n")
 
 	for m in c.people {
