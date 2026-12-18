@@ -574,6 +574,33 @@ lines `node_choose(w, id, n)` plays. Lines written after the branches and not
 indented under any of them ("either way: ...") are the node's `after`, and
 `node_choose` plays them after whichever branch was taken.
 
+**Routing marks.** A condition written into a line for the code that picks it
+(`OTTO: (Branch A) Miss!`, `MOORE: (alive branch only, from the bar) He is
+...`) must never reach the player. The game lists its marks node by node,
+`w.line_marks = MARKS[:]` (`ne.Line_Mark{node = "A4.CALL", mark = "Branch A"}`)
+before `load_nodes`; the reader takes each out of its node's lines and keeps it
+in the line's `mark`, tidying the stage direction it was in (`unmark`: the
+separator after the opening bracket goes, and a stage direction left empty goes
+with its space, so `(Branch A) Miss!` is `Miss!` and `(alive branch only, from
+the bar) He` is `(from the bar) He`; a line that was nothing but its mark is
+dropped). Code finds the line by its mark, `node_line_marked(w, id, mark)` or
+`l.mark == mark`, never by the words. `line_mark_faults(w)` lists a mark that
+marked nothing (its node gone, or the writers' words changed), for a test.
+
+**Builder's asides** (`asides.odin`). A stage direction is drawn in the box
+with its line, so a note meant for the builder ("(and the player should file
+this)", "(and this is the question he will be killed for answering)") is on
+the screen. `shown_texts(w, &out)` gathers everything a world has read that it
+can show (node lines, choices and their labels, the lines after them; ask and
+show topics; rooms' descriptions, objects' LOOK texts, verb replies and
+scenery; glance lines), `cut_shown(&cut, &out)` a cut's own words, and
+`find_asides(shown, rules, allow)` runs the game's `Aside_Rule`s (a
+`core:text/regex` pattern, `fold` for either case) on each bracketed stage
+direction alone and lists every one that a rule finds and the allow-list does
+not name, and every allow-list entry that named nothing (so a list of known
+asides shrinks as they are cut and never hides a new one). The words are the
+game's; a game test runs it.
+
 **Barks.** A node can be a room's ambient lines, each tagged by when
 (`- day: OTTO: ...`, `- night, act3: LUCY: ...`). `ne.bark(w, id, fits)`
 says the next one whose tag and line `fits` — the game decides what
@@ -1835,9 +1862,16 @@ w.keep_outs = KEEP_OUTS[:]
   else an open door (`keep_out_step`, every frame; the harness does it at once
   and prints `[kept out of <room>: to <room> at x,y]`). Sent elsewhere on the
   way, she is turned round again, without the line again.
+- **No ride from it**: `ride` in a kept room is `.Not_Now` with `keep_out_holds`
+  true (the game words it;
+  she is on her way out, and a host would show the room at the minutes the
+  story will not), and a ride begun just before, whose own turn takes the
+  clock into the window, comes back at once (`keep_out_ride_step`, every frame
+  of a ride; the harness prints `[the ride ends: <room> is kept]`), after
+  which she is put out as above. `keep_out_holds(w, room)` is the test both use.
 - **The developer is let through**: TELEPORT and the harness's `!room` into a
   kept room take her there and say so (`(kept out now: let through)`), and she
-  is not put out until she leaves (`keep_out_let`).
+  is not put out until she leaves (`keep_out_let`), and may ride from it.
 - `ne.kept_out(w, room)` asks; `!sides` shows `KEPT OUT "<text>"` on a side
   into a kept room; a hint whose `place` is kept is not offered.
 
@@ -1985,7 +2019,8 @@ w.hosts = HOSTS[:] // ne.Host{name = "stoat", from = 20*60, until = 28*60, camer
 
 - **`ne.ride(w, "stoat")`** returns an outcome — `Started`, `Unknown`,
   `Not_Here` (no object by that name in the room), `Not_Now` (its `only=`
-  condition, or outside `from`..`until` on the story clock), `Already` — and
+  condition, or outside `from`..`until` on the story clock, or she is in a room
+  kept from her: `keep_out_holds`, keep_out.odin), `Already` — and
   the game words each one. What riding costs is the game's: `ne.tick` after
   `Started`.
 - **The handover is always seen.** Her own view greys and tilts, and the host's

@@ -212,3 +212,67 @@ no_hint_sends_her_where_she_is_kept_out :: proc(t: ^testing.T) {
 	w.clock_ticks = 10
 	testing.expect(t, !hint_possible(&w, h))
 }
+
+// No ride from a kept room: refused there, and a ride begun just before
+// comes back once its turn has taken the clock into the window.
+@(private = "file")
+KEPT_LOOKS := [?]Glance{{look = "wall", room = "k", at = {200, 150}, secs = 3}, {look = "door", room = "k", at = {100, 150}, secs = 3}}
+@(private = "file")
+KEPT_HOSTS := [?]Host{{name = "bat", anywhere = true, attention = KEPT_LOOKS[:]}}
+
+@(test)
+no_ride_from_a_kept_room :: proc(t: ^testing.T) {
+	w := kept_row(t)
+	defer destroy_world(&w)
+	w.hosts = KEPT_HOSTS[:]
+	// Being walked out of it: RIDE is refused, and she walks on.
+	w.clock_ticks = 10
+	go_to(&w, 1, {100, 150})
+	keep_out_step(&w)
+	testing.expect(t, w.player.moving, "on her way out")
+	testing.expect_value(t, ride(&w, "bat"), Ride_Outcome.Not_Now)
+	testing.expect(t, keep_out_holds(&w, w.current), "and the room is why")
+	testing.expect(t, !riding(&w))
+	testing.expect(t, w.player.moving, "still on her way out")
+	testing.expect_value(t, ride(&w, "nobody"), Ride_Outcome.Unknown) // a host that is not here says so first
+	// Outside the window it rides, and nothing ends it.
+	w.clock_ticks = 9
+	go_to(&w, 1, {100, 150})
+	testing.expect_value(t, ride(&w, "bat"), Ride_Outcome.Started)
+	testing.expect(t, !keep_out_ride_step(&w))
+	testing.expect(t, w.ride.phase == .Going)
+	// Its turn takes the clock into the window: she comes back, and is put out.
+	w.clock_ticks = 10
+	testing.expect(t, keep_out_ride_step(&w))
+	testing.expect(t, w.ride.phase == .Coming)
+	testing.expect(t, !keep_out_ride_step(&w), "once")
+	settle_ride(&w)
+	testing.expect(t, !riding(&w))
+	testing.expect(t, keep_out_due(&w) != nil, "back in her own eyes in the kept room: put out")
+	// In the frames: update() ends it the same way.
+	w.clock_ticks = 9
+	go_to(&w, 1, {100, 150})
+	w.keep_out_going = false
+	testing.expect_value(t, ride(&w, "bat"), Ride_Outcome.Started)
+	w.clock_ticks = 10
+	update(&w, 1.0 / 60)
+	testing.expect(t, w.ride.phase == .Coming, "update ends the ride")
+	// The storm keeps it at any hour, by its condition.
+	w.ride = {}
+	w.clock_ticks = 500
+	set_flag(&w, "storm")
+	testing.expect_value(t, ride(&w, "bat"), Ride_Outcome.Not_Now)
+}
+
+@(test)
+the_developer_let_in_may_ride :: proc(t: ^testing.T) {
+	w := kept_row(t)
+	defer destroy_world(&w)
+	w.hosts = KEPT_HOSTS[:]
+	w.clock_ticks = 10
+	go_to(&w, 1, {200, 150})
+	testing.expect(t, keep_out_let_through(&w, 1))
+	testing.expect_value(t, ride(&w, "bat"), Ride_Outcome.Started)
+	testing.expect(t, !keep_out_ride_step(&w), "let in: the ride runs")
+	testing.expect(t, keep_out_holds(&w, 0) == false, "a is not kept")
+}

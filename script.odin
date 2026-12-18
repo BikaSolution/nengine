@@ -297,6 +297,10 @@ run_on :: proc(w: ^World) {
 			fmt.print(cutscene_aloud(w))
 		case talking(w):
 			print_conversation(w)
+		case keep_out_ride_step(w):
+			// Her body's room shut on her while she rode: she comes back
+			// (and keep_out_aloud then puts her out), as the frames would.
+			fmt.printfln("  [the ride ends: %v is kept]", current_scene(w).name)
 		case riding(w) && w.ride.phase != .Riding:
 			settle_ride_aloud(w)
 		case riding(w) && !ours:

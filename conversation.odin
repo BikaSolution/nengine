@@ -42,6 +42,7 @@ Talk_Line :: struct {
 	shot:     ^Sprite, // a close-up over the whole room while this line is up
 	frame:    i32,     // which frame of the shot
 	card:     bool,    // the words alone on a dark ground: no room, no box
+	mark:     string,  // the routing mark taken out of it as it was read (nodes.odin, Line_Mark); never shown
 }
 
 Conversation :: struct {
