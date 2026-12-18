@@ -354,25 +354,30 @@ canvas_dither_panel :: proc(c: ^Canvas, d: ^ne.Sprite_Data, x, y, width: f32) ->
 	cy += 22 + 8
 
 	lo, hi, ratio := dither_tones(dth, c.ink, d.ramps[:])
-	seen := ne.palette_blend(lo, hi, ratio)
+	// What the mix reads as on the screen: the two tones as the palette
+	// shows them.
+	shown := seen_palette(&c.seen)
+	seen := ne.palette_blend(ne.palette_map_colour(shown, lo), ne.palette_map_colour(shown, hi), ratio)
 
 	// The two tones, then what they come to.
 	SW :: f32(22)
-	rl.DrawRectangleRec({x, cy, SW, SW}, lo)
-	rl.DrawRectangleLinesEx({x, cy, SW, SW}, 1, ui.EDGE)
-	rl.DrawRectangleRec({x + SW + 3, cy, SW, SW}, hi)
-	rl.DrawRectangleLinesEx({x + SW + 3, cy, SW, SW}, 1, ui.EDGE)
-	ui.label(i32(x + SW * 2 + 12), i32(cy + 4), "=", ui.DIM, ui.SMALL)
-
 	// Drawn as the actual pattern rather than as the flat average, because at
 	// this size the eye does the mixing itself and that is the honest preview.
+	// The tones and the pattern through the palette; their frames not.
 	big := rl.Rectangle{x + SW * 2 + 26, cy, width - (SW * 2 + 26), SW}
+	ne.screen_pass_begin(shown)
+	rl.DrawRectangleRec({x, cy, SW, SW}, lo)
+	rl.DrawRectangleRec({x + SW + 3, cy, SW, SW}, hi)
 	for py in 0 ..< i32(big.height) {
 		for pxl in 0 ..< i32(big.width) {
 			col := dither_pick(lo, hi, ratio, dth.pattern, pxl, py)
 			rl.DrawPixel(i32(big.x) + pxl, i32(big.y) + py, col)
 		}
 	}
+	ne.screen_pass_end()
+	rl.DrawRectangleLinesEx({x, cy, SW, SW}, 1, ui.EDGE)
+	rl.DrawRectangleLinesEx({x + SW + 3, cy, SW, SW}, 1, ui.EDGE)
+	ui.label(i32(x + SW * 2 + 12), i32(cy + 4), "=", ui.DIM, ui.SMALL)
 	rl.DrawRectangleLinesEx(big, 1, ui.EDGE)
 	cy += SW + 6
 
@@ -417,6 +422,8 @@ canvas_mixer :: proc(c: ^Canvas, d: ^ne.Sprite_Data, x, y, width: f32) -> f32 {
 	sw := canvas_swatch(c) if len(swatches) <= 16 else max(canvas_swatch(c) * 0.6, 8)
 	per_row := max(int(width / (sw + 2)), 1)
 
+	// The patterns through the palette, as the picture is; their frames not.
+	ne.screen_pass_begin(seen_palette(&c.seen))
 	for col, i in swatches {
 		r := rl.Rectangle{x + f32(i % per_row) * (sw + 2), cy + f32(i / per_row) * (sw + 2), sw, sw}
 		// Drawn as the real pattern, not as the flat average, because at this
@@ -430,6 +437,10 @@ canvas_mixer :: proc(c: ^Canvas, d: ^ne.Sprite_Data, x, y, width: f32) -> f32 {
 				)
 			}
 		}
+	}
+	ne.screen_pass_end()
+	for col, i in swatches {
+		r := rl.Rectangle{x + f32(i % per_row) * (sw + 2), cy + f32(i / per_row) * (sw + 2), sw, sw}
 		picked := col == dth.other
 		rl.DrawRectangleLinesEx(r, 2 if picked else 1, ui.GOLD if picked else ui.EDGE)
 		if rl.CheckCollisionPointRec(ui.mouse(), r) && ui.mouse_pressed(.LEFT) do dth.other = col

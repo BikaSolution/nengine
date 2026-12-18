@@ -102,10 +102,10 @@ every_room_in_every_game_saves_back_exactly :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
-ROOM :: `# The office.
-scene admin
-bg admin
-desc An office.
+ROOM :: `# The study.
+scene study
+bg study
+desc A study.
 walk 0,400 1000,400 1000,600 0,600
 
 # The chest, under the window.
@@ -114,14 +114,14 @@ text chest A tin box.
 # the count first
 on chest look when=bodies_found action=count_the_chest
 on chest open when=!bodies_found Locked.
-obj elena pos=220,462 char=elena pose=desk when=early
-text elena Elena, at the desk.
-on elena talk_to action=elena_topics
-obj elena pos=220,462 char=elena pose=desk when=late
-text elena Elena, later.
+obj agnes pos=220,462 char=agnes pose=desk when=early
+text agnes Agnes, at the desk.
+on agnes talk_to action=agnes_topics
+obj agnes pos=220,462 char=agnes pose=desk when=late
+text agnes Agnes, later.
 
-exit compound area=960,540,64,94 to=fire_pit arrive=80,520
-exit back area=100,440,60,76 to=back_room arrive=512,580 closed=true
+exit compound area=960,540,64,94 to=fireside arrive=80,520
+exit back area=100,440,60,76 to=cellar arrive=512,580 closed=true
 shut back Her door.
 trigger darting area=212,451,811,183 action=the_darting_talk when=talk_now
 `
@@ -158,9 +158,9 @@ lines_attach_to_the_latest_object_of_their_name :: proc(t: ^testing.T) {
 	defer doc_destroy(&d)
 	testing.expect_value(t, len(d.objects), 3)
 	testing.expect_value(t, len(doc_attached(&d, 0, "on")), 2)
-	testing.expect_value(t, len(doc_attached(&d, 1, "on")), 1) // the early elena
+	testing.expect_value(t, len(doc_attached(&d, 1, "on")), 1) // the early agnes
 	testing.expect_value(t, len(doc_attached(&d, 2, "on")), 0)
-	testing.expect_value(t, doc_line_text(&d, d.objects[2].text), "Elena, later.")
+	testing.expect_value(t, doc_line_text(&d, d.objects[2].text), "Agnes, later.")
 	testing.expect_value(t, len(doc_shuts(&d, 1)), 1)
 	testing.expect_value(t, len(doc_shuts(&d, 0)), 0)
 	notes := doc_notes_above(&d, d.objects[0].line)
@@ -204,15 +204,15 @@ a_field_set_to_nothing_comes_off_and_a_new_one_goes_on_the_end :: proc(t: ^testi
 renaming_an_object_renames_its_lines_and_no_one_elses :: proc(t: ^testing.T) {
 	d := room()
 	defer doc_destroy(&d)
-	doc_rename_object(&d, 1, "Elena Early")
-	testing.expect_value(t, d.objects[1].name, "elena_early")
+	doc_rename_object(&d, 1, "Agnes Early")
+	testing.expect_value(t, d.objects[1].name, "agnes_early")
 	testing.expect_value(t, len(doc_attached(&d, 1, "on")), 1)
-	testing.expect_value(t, d.objects[2].name, "elena")
-	testing.expect_value(t, doc_line_text(&d, d.objects[2].text), "Elena, later.")
+	testing.expect_value(t, d.objects[2].name, "agnes")
+	testing.expect_value(t, doc_line_text(&d, d.objects[2].text), "Agnes, later.")
 	s := engine_view(&d)
 	defer engine_free(&s)
-	testing.expect_value(t, s.objects[1].name, "elena_early")
-	testing.expect_value(t, s.objects[1].description, "Elena, at the desk.")
+	testing.expect_value(t, s.objects[1].name, "agnes_early")
+	testing.expect_value(t, s.objects[1].description, "Agnes, at the desk.")
 	testing.expect_value(t, len(s.objects[1].on), 1)
 }
 
@@ -256,7 +256,7 @@ objects_exits_and_triggers_are_added_and_removed_whole :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.objects[2].sprite_name, "lamp")
 	engine_free(&s)
 
-	e := doc_add_exit(&d, "gate", {0, 500, 40, 100}, "admin", {60, 560})
+	e := doc_add_exit(&d, "gate", {0, 500, 40, 100}, "study", {60, 560})
 	doc_set_shut(&d, e, "Locked.")
 	testing.expect_value(t, len(doc_shuts(&d, e)), 1)
 	doc_remove_exit(&d, e)
@@ -275,14 +275,14 @@ the_floor_and_the_room_lines :: proc(t: ^testing.T) {
 	defer doc_destroy(&d)
 	doc_set_walk(&d, {{0, 0}, {10, 0}, {10, 10}})
 	testing.expect_value(t, d.lines[d.walk_at], "walk 0,0 10,0 10,10")
-	doc_set_room_word(&d, "bg", "admin_night")
+	doc_set_room_word(&d, "bg", "study_night")
 	doc_set_room_word(&d, "footstep", "step_boards")
 	doc_set_indoors(&d, true)
 	doc_add_desc(&d, "dark", "Dark.")
 	doc_add_ambience(&d, "hum", "")
 	s := engine_view(&d)
 	defer engine_free(&s)
-	testing.expect_value(t, s.background_name, "admin_night")
+	testing.expect_value(t, s.background_name, "study_night")
 	testing.expect_value(t, s.step_name, "step_boards")
 	testing.expect(t, s.indoors)
 	testing.expect_value(t, len(s.said), 2)
@@ -310,14 +310,14 @@ free_text_keeps_its_place_after_the_fields :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(p.head), 2)
 	testing.expect_value(t, p.text, "The lock gives.")
 	testing.expect_value(t, len(p.fields), 2)
-	q := parts_of("step elena say Hello there.")
+	q := parts_of("step agnes say Hello there.")
 	testing.expect_value(t, q.text, "Hello there.")
-	r := parts_of("step elena walk_to 300,520")
+	r := parts_of("step agnes walk_to 300,520")
 	testing.expect_value(t, len(r.head), 3)
 	testing.expect_value(t, r.text, "")
-	w := parts_of("desc when=dawn Elena at the desk.")
-	testing.expect_value(t, w.text, "Elena at the desk.")
-	testing.expect_value(t, fmt.tprint(parts_text(w)), "desc when=dawn Elena at the desk.")
+	w := parts_of("desc when=dawn Agnes at the desk.")
+	testing.expect_value(t, w.text, "Agnes at the desk.")
+	testing.expect_value(t, fmt.tprint(parts_text(w)), "desc when=dawn Agnes at the desk.")
 }
 
 @(private = "file")

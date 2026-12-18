@@ -16,10 +16,10 @@ import rl "vendor:raylib"
 // one award and says when it can be had:
 //
 //     HINTS := [?]ne.Hint {
-//         {award = "the_photograph", needs = "act2", place = "banda",
-//          nudge = "The banda has a wall I have not looked at.",
+//         {award = "the_photograph", needs = "act2", place = "porch",
+//          nudge = "The porch has a wall I have not looked at.",
 //          clearer = "There is a photograph on it, and nobody has dusted it.",
-//          answer = "In the banda, the photograph on the wall.",
+//          answer = "In the porch, the photograph on the wall.",
 //          does = "look at photograph"},
 //     }
 //     w.hints = HINTS[:]

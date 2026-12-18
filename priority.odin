@@ -19,12 +19,12 @@ import rl "vendor:raylib"
 // it and stops whoever walks into it, with no object, no `base` and no `block`
 // in the scene file at all. These are the two, as files beside the backdrop:
 //
-//     tent_row.sprite     the picture (and .sunset, .night, .sunrise)
-//     tent_row.depth      DEPTH: per art pixel, the feet line of what is seen there
-//     tent_row.solid      SOLID: per art pixel, whether the floor there is taken
+//     backyard.sprite     the picture (and .sunset, .night, .sunrise)
+//     backyard.depth      DEPTH: per art pixel, the feet line of what is seen there
+//     backyard.solid      SOLID: per art pixel, whether the floor there is taken
 //
 // Both are optional and both are found by name: a scene whose `bg` is
-// tent_row takes tent_row.depth and tent_row.solid if they are there. A
+// backyard takes backyard.depth and backyard.solid if they are there. A
 // scene can name others, or none (`depth_map none`, `solid_map none`). One
 // depth map serves all four lights: the paintings differ, the room does not.
 // With neither file a room is drawn and walked exactly as it was before.
@@ -47,7 +47,7 @@ import rl "vendor:raylib"
 // same sum on the CPU, for the tools and the tests.
 //
 // **A thing with depth of its own.** A sprite can have its own `.depth`
-// (tent_row_gate_open.depth beside tent_row_gate_open.sprite): the same rows,
+// (backyard_gate_open.depth beside backyard_gate_open.sprite): the same rows,
 // one per art pixel of a frame, each the feet line of that pixel measured from
 // the thing's own `pos` (so it moves with it). A long thing seen at an angle
 // — a fence, a godown at 35°, a tent turned 22° — is then one thing that is
@@ -71,7 +71,7 @@ import rl "vendor:raylib"
 // feet line) and a number is a canvas y; in a .solid file `.` is free floor
 // and `X` is taken (not `#`: a line starting with one is a comment). A header gives the size:
 //
-//     depth tent_row               solid tent_row
+//     depth backyard               solid backyard
 //     size 320 200                 size 320 200
 //     .*320                        .*320
 //     .*57 412*30 .*233            .*120 X*36 .*164

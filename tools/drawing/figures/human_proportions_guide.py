@@ -232,6 +232,7 @@ def main():
     ap.add_argument('--canvas', default=None, help='WxH; default fits the figure')
     ap.add_argument('--out', help='guide PNG'), ap.add_argument('--char'), ap.add_argument('--txt')
     ap.add_argument('--scale', type=float, default=4)
+    charfile.add_palette_arg(ap)
     a = ap.parse_args()
     if not 5.1 <= a.heads <= 6.3:
         print('note: %.1f heads is outside the measured 5.1-6.3 of every approved figure' % a.heads)
@@ -264,7 +265,7 @@ def main():
         with tempfile.TemporaryDirectory() as d:
             base = os.path.join(d, 'g.png')
             both = [fr + '.' * 8 + sd for fr, sd in zip(g, gs)]
-            charfile.render_png(both, charfile.BEGA, base, 'green', a.scale)
+            charfile.render_png(both, charfile.BEGA, base, 'green', a.scale, charfile.palette_numbers(a.palette))
             cw = 2 * cw + 8
             s = a.scale
             args = [base, '-fill', 'none', '-stroke', '#ffff55', '-strokewidth', '1']

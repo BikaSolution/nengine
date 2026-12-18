@@ -8,8 +8,8 @@ import "core:strings"
 // room editor and the cutscene editor.
 //
 // One room file covers five acts: the chest shut in act two and open in
-// three, Elena at the desk in the afternoon and gone at night, each a line
-// with a `when=`. Drawn all at once, a room like the office is five people
+// three, Agnes at the desk in the afternoon and gone at night, each a line
+// with a `when=`. Drawn all at once, a room like the study is five people
 // standing on one spot. So a few flags are turned on, and whatever's `when=`
 // does not hold under them is dimmed or hidden. Whether a condition holds is
 // the engine's own reading of it (ne.condition_met), so the room shown is the

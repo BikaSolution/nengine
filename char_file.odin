@@ -102,6 +102,11 @@ Character :: struct {
 	mode:  Palette_Mode, // which colours this character is allowed. See palette.odin
 	ramps: [dynamic]Ramp, // materials shared by every pose. See palette.odin
 	parts: [dynamic]Character_Part,
+	// The legends are written as slots (`pal X 6`): see Sprite_Data.slot_legends.
+	slot_legends: bool,
+	// The file's comments, kept for its next save: see picture_notes.odin. A
+	// legend's are kept by its colour, since the writer names the keys again.
+	notes: [dynamic]Picture_Note,
 }
 
 // One pose. `data` is the same pixel grid a .sprite holds, so the drawing
@@ -127,6 +132,7 @@ character_destroy :: proc(c: ^Character) {
 	delete(c.parts)
 	ramps_destroy(&c.ramps)
 	delete(c.name)
+	picture_notes_destroy(&c.notes)
 	c^ = {}
 }
 
@@ -239,16 +245,28 @@ parse_character :: proc(text: string) -> (c: Character, ok: bool) {
 	part: ^Character_Part
 	frame, row: i32 = -1, 0
 
+	notes := notes_reader(&c.notes)
 	rest := text
+	first := true
 	for raw_line in strings.split_lines_iterator(&rest) {
 		raw := strings.trim_right_space(raw_line)
+		if first {
+			first = false
+			if raw == "# nengine character" do continue // the writer's own first line
+		}
 		starts_block := strings.has_prefix(raw, "part ") || strings.has_prefix(raw, "frame ")
 
 		// Inside a frame every line is pixels, because a row of solid colour
 		// can look like anything — a comment, a keyword. Only "part " and
 		// "frame " break out, and no row can be either: a palette character
-		// is never a space.
+		// is never a space. A line past the frame's last row is none of its
+		// pixels: a comment (a note on the next pose), kept.
 		if frame >= 0 && !starts_block {
+			if part != nil && row >= part.data.h {
+				notes_hold(&notes, raw_line)
+				row += 1
+				continue
+			}
 			if part != nil {
 				for i := 0; i < len(raw) && i32(i) < part.data.w; i += 1 {
 					idx: u8 = 0
@@ -266,8 +284,22 @@ parse_character :: proc(text: string) -> (c: Character, ok: bool) {
 		}
 
 		raw = strings.trim_space(raw)
-		if raw == "" || strings.has_prefix(raw, "#") do continue
-		l := parse_line(raw)
+		if raw == "" || strings.has_prefix(raw, "#") {
+			notes_hold(&notes, raw_line)
+			continue
+		}
+		is_pal := strings.has_prefix(raw, "pal ") || strings.has_prefix(raw, "pal\t")
+		l := parse_line(raw if is_pal else line_body(raw, line_keep(raw)))
+		anchor := l.key
+		switch l.key {
+		case "ramp", "part":
+			if len(l.words) > 0 do anchor = fmt.tprintf("%v %v", l.key, l.words[0])
+		case "pal":
+			if colour, reads := palette_colour(l.words); reads do anchor = fmt.tprintf("pal %v", colour_words(colour))
+		case "frame":
+			if part != nil && len(l.words) > 0 do anchor = fmt.tprintf("frame %v %v", part.name, l.words[0])
+		}
+		notes_attach(&notes, anchor, legend_comment(raw) if is_pal else line_comment(raw, line_keep(raw)))
 		switch l.key {
 		case "character":
 			if len(l.words) > 0 do c.name = strings.clone(l.words[0])
@@ -296,6 +328,7 @@ parse_character :: proc(text: string) -> (c: Character, ok: bool) {
 				return {}, false
 			}
 			append(&palette, Palette_Entry{l.words[0][0], colour})
+			if legend_is_slot(l.words) do c.slot_legends = true
 
 		case "part":
 			if len(l.words) == 0 do continue
@@ -338,6 +371,7 @@ parse_character :: proc(text: string) -> (c: Character, ok: bool) {
 		ramps_destroy(&p.data.ramps)
 		p.data.ramps = ramps_clone(c.ramps[:])
 	}
+	notes_finish(&notes)
 	return c, c.name != "" || len(c.parts) > 0
 }
 
@@ -347,9 +381,18 @@ save_character :: proc(c: ^Character, path: string) -> bool {
 
 character_text :: proc(c: ^Character, allocator := context.temp_allocator) -> string {
 	b := strings.builder_make(allocator)
-	fmt.sbprintf(&b, "# nengine character\ncharacter %v\nsize %v %v\n", c.name, c.w, c.h)
-	fmt.sbprintf(&b, "mode %v\n", palette_mode_name(c.mode))
-	write_ramps(&b, c.ramps[:])
+	w := notes_writer(c.notes[:])
+	strings.write_string(&b, "# nengine character\n")
+	after := notes_above(&w, &b, "character")
+	fmt.sbprintf(&b, "character %v", c.name)
+	line_end(&b, after)
+	after = notes_above(&w, &b, "size")
+	fmt.sbprintf(&b, "size %v %v", c.w, c.h)
+	line_end(&b, after)
+	after = notes_above(&w, &b, "mode")
+	fmt.sbprintf(&b, "mode %v", palette_mode_name(c.mode))
+	line_end(&b, after)
+	ramps_text(&b, c.ramps[:], &w)
 
 	// One palette for the whole character: everything any part uses, with
 	// each part's own indices mapped onto it.
@@ -380,10 +423,12 @@ character_text :: proc(c: ^Character, allocator := context.temp_allocator) -> st
 		if i > 0 do entry.ch = palette_char(i - 1)
 	}
 	for p in palette[1:] {
-		fmt.sbprintf(&b, "pal %c %v,%v,%v,%v\n", rune(p.ch), p.color.r, p.color.g, p.color.b, p.color.a)
+		after = notes_above(&w, &b, fmt.tprintf("pal %v", colour_words(p.color)))
+		legend_text(&b, p, c.slot_legends, after)
 	}
 
 	for &p, pi in c.parts {
+		after = notes_above(&w, &b, fmt.tprintf("part %v", p.name))
 		fmt.sbprintf(&b, "part %v", p.name)
 		if p.data.w != c.w || p.data.h != c.h do fmt.sbprintf(&b, " size=%v,%v", p.data.w, p.data.h)
 		fmt.sbprintf(&b, " frames=%v", p.data.frames)
@@ -391,11 +436,12 @@ character_text :: proc(c: ^Character, allocator := context.temp_allocator) -> st
 		if p.step != 0 do fmt.sbprintf(&b, " step=%v", p.step)
 		if f, has := p.faces.?; has do fmt.sbprintf(&b, " faces=%v", facing_text(f))
 		if p.mirror do strings.write_string(&b, " mirror=ok")
-		strings.write_byte(&b, '\n')
+		line_end(&b, after)
 		for f in 0 ..< p.data.frames {
+			after = notes_above(&w, &b, fmt.tprintf("frame %v %v", p.name, f))
 			fmt.sbprintf(&b, "frame %v", f)
 			if hold := sprite_data_hold(&p.data, f); hold != 1 do fmt.sbprintf(&b, " hold=%v", hold)
-			strings.write_byte(&b, '\n')
+			line_end(&b, after)
 			for y in 0 ..< p.data.h {
 				for x in 0 ..< p.data.w {
 					idx := int(sprite_data_at(&p.data, f, x, y)^)
@@ -406,6 +452,7 @@ character_text :: proc(c: ^Character, allocator := context.temp_allocator) -> st
 			}
 		}
 	}
+	notes_rest(&w, &b)
 	return strings.to_string(b)
 }
 

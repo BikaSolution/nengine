@@ -15,7 +15,7 @@ import rl "vendor:raylib"
 //     w.announcements = ANNOUNCEMENTS[:]
 //
 //     ANNOUNCEMENTS := [?]ne.Announcement{
-//         {name = "an_pool", room = "pool_deck", only = "bodies_found",
+//         {name = "an_pool", room = "pool", only = "bodies_found",
 //          shot = &pool_closeup, title = "The plunge pool",
 //          text = "Lit from under the water, the way it is every night..."},
 //     }

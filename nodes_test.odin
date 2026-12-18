@@ -27,7 +27,7 @@ BRAND: Not on my aeroplane.
 ADA: (cranking) Nothing.
 >> Tell Mr Moore
     MOORE: Dead?
-    [sets: told_moore_telephone. Elena's trust now needs all three.]
+    [sets: told_moore_telephone. Agnes's trust now needs all three.]
 >> Say nothing
     ADA: Not mine to report.
 
@@ -92,17 +92,17 @@ playing_a_node_sets_its_flags_at_the_end :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
-TELLINGS :: `### ASK.ELENA.HERSELF · Herself
+TELLINGS :: `### ASK.AGNES.HERSELF · Herself
 > when: any  once
-[closed] ELENA: I am the office.
-[open] ELENA: Elena Vale. Nine years.
+[closed] AGNES: I am the office.
+[open] AGNES: Agnes Vale. Nine years.
 
 ### EV.B1.OTHERS
 > gives: —
 — PICKETT: *May.* · LUCY: *When Norm's leave came through.*
 — PERCY: I don't book, escort. I'm booked.
 
-### SOT.PATH · The night
+### COOK.PATH · The night
 — **Early (to 00:30):** PERCY: Ask me in the morning.
 — **Middle:** PERCY: The old girl. With her handbag.
 — Act II: someone walking the fence line, all night.
@@ -116,17 +116,17 @@ nodes_keep_their_tellings :: proc(t: ^testing.T) {
 	w: World
 	defer destroy_world(&w)
 	append(&w.scenes, Scene{})
-	elena := Speaker{name = "Elena"}
+	agnes := Speaker{name = "Agnes"}
 	percy := Speaker{name = "Percy"}
 	pickett := Speaker{name = "Pickett"}
 	hargreave := Speaker{name = "Mrs Hargreave"}
-	speakers := [?]^Speaker{&elena, &percy, &pickett, &hargreave}
+	speakers := [?]^Speaker{&agnes, &percy, &pickett, &hargreave}
 	w.speakers = speakers[:]
 	testing.expect_value(t, parse_nodes(&w, TELLINGS), 4)
 
-	play_node(&w, "ASK.ELENA.HERSELF", tag = "open")
+	play_node(&w, "ASK.AGNES.HERSELF", tag = "open")
 	testing.expect_value(t, len(w.talk.lines), 1)
-	testing.expect_value(t, w.talk.lines[0].text, "Elena Vale. Nine years.")
+	testing.expect_value(t, w.talk.lines[0].text, "Agnes Vale. Nine years.")
 	for talking(&w) do advance_conversation(&w)
 
 	others := node_lines_of(&w, "EV.B1.OTHERS", "pickett")
@@ -135,11 +135,11 @@ nodes_keep_their_tellings :: proc(t: ^testing.T) {
 	n, _ := node(&w, "EV.B1.OTHERS")
 	testing.expect_value(t, len(n.lines), 3) // two on one line, split at the dot
 
-	tags := node_tags(&w, "SOT.PATH")
+	tags := node_tags(&w, "COOK.PATH")
 	testing.expect_value(t, len(tags), 3)
 	testing.expect_value(t, tags[0], "early")
 	testing.expect_value(t, tags[2], "act ii")
-	play_node(&w, "SOT.PATH", tag = "middle")
+	play_node(&w, "COOK.PATH", tag = "middle")
 	testing.expect_value(t, w.talk.lines[0].text, "The old girl. With her handbag.")
 	for talking(&w) do advance_conversation(&w)
 
@@ -246,7 +246,7 @@ barks_go_round_the_lines_that_fit :: proc(t: ^testing.T) {
 // (A5.MM.COMPANY's three).
 @(private = "file")
 LONG_LABELS :: `### A5.MM.STAY · Asking somebody to stay
-— **Elena**, if earned: ADA: Would you sit with me.
+— **Agnes**, if earned: ADA: Would you sit with me.
 — **Lucy**, if Ada went out to Billy at one and Lucy has been with her since: LUCY: I'm not going back to that net.
 `
 
@@ -262,7 +262,7 @@ a_long_condition_after_a_bold_name_keeps_the_label :: proc(t: ^testing.T) {
 	testing.expect_value(t, parse_nodes(&w, LONG_LABELS), 1)
 	n, _ := node(&w, "A5.MM.STAY")
 	testing.expect_value(t, len(n.lines), 2)
-	testing.expect(t, strings.has_prefix(n.tags[0], "elena"))
+	testing.expect(t, strings.has_prefix(n.tags[0], "agnes"))
 	testing.expect(t, strings.has_prefix(n.tags[1], "lucy"))
 	testing.expect(t, n.lines[1].who == &lucy)
 }
@@ -377,9 +377,9 @@ unmark_tidies_the_stage_direction :: proc(t: ^testing.T) {
 	} {
 		{"(Branch A) Miss.", "Branch A", "Miss.", true},
 		{"(alive branch only, from the bar) He", "alive branch only", "(from the bar) He", true},
-		{"(if P2, are held; and she says it to the case) Peter.", "if P2, are held; and she says it ", "(to the case) Peter.", true},
+		{"(if P2, are held; and she says it to the case) Basil.", "if P2, are held; and she says it ", "(to the case) Basil.", true},
 		{"(Branch B: nothing, and the tent is lit.)", "Branch B", "(nothing, and the tent is lit.)", true},
-		{"(coming out at five, to Sam if she is on the path, and only if) Miss.", ", to Sam if she is on the path, and only if", "(coming out at five) Miss.", true},
+		{"(coming out at five, to Ada if she is on the path, and only if) Miss.", ", to Ada if she is on the path, and only if", "(coming out at five) Miss.", true},
 		{"A card (the late Mr G., in the branch where he died) said.", " (the late Mr G., in the branch where he died)", "A card said.", true},
 		{"Nothing to take.", "Branch A", "Nothing to take.", false},
 		{"(Branch A)", "Branch A", "", true},

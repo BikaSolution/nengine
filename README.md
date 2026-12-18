@@ -24,8 +24,8 @@ With Num Lock on, the digits it would type go to walking, not the prompt.
 
 **If a second game would want it, it goes in the engine.**
 
-This engine exists to be used more than once. *Death at Leopard's Rest* is one
-case; there is a series behind it, in a different country with a different cast
+This engine exists to be used more than once. The first game is one case;
+there is a series behind it, in a different country with a different cast
 every time, and the only things that carry over are the protagonist and this.
 So the engine is not "the parts of the game that happen to be reusable" — it is
 the default, and a thing earns its place in a game by being impossible to put
@@ -39,7 +39,7 @@ Morland: all names, all the game's. Mechanism here, content there, and the seam
 is exactly where the proper nouns start.
 
 **No game content in here, ever.** The engine is going to be open source. A
-room, a character, a line of dialogue or a rule about 1948 in this directory is
+room, a character, a line of dialogue or a rule about one story's past in this directory is
 a bug, however convenient.
 
 Two things follow from this that are easy to get wrong:
@@ -235,7 +235,7 @@ code 1, so a smoke row catches it:
 
 ```sh
 just game --menu --shot --script '!title at=0.5'
-just game --skip --shot --script '!act2; !room banda; save 5; !title load 7'
+just game --skip --shot --script '!act2; !room porch; save 5; !title load 7'
 ```
 
 ## Death
@@ -264,7 +264,7 @@ Two helpers for animating one:
 
 In the box, the arrow keys move between buttons, Enter picks, and R and Q are shortcuts. The mouse works too. Restart and Quit only set `w.restart` or `w.quit`; the game acts on them in its main loop. Restart means calling `clear_world` and building the scenes again. Restore is greyed out until there's saving.
 
-**A death can name its restore point** (`restore = "the gap"`): the box's
+**A death can name its restore point** (`restore = "the stile"`): the box's
 Restore goes back to that save rather than the newest one. See "Restore
 points" under Saving: a game that autosaves on entering a room has always
 just autosaved on the way into the trap, so for a death that happens a room
@@ -471,12 +471,12 @@ lives in files a writer can edit without touching Odin — `.talk` files:
 ```text
 # nengine talk
 ask margaret husband
-margaret: Hugh. Estate work, then cattle.
+margaret: Tobias. Estate work, then cattle.
 ask margaret husband when=told_margaret_husband
 margaret: He arranged things.
 
-ask moore fence,gap when=saw_kink tick action=moore_the_gap
-ada: There's nine feet where the two lines overlap.
+ask moore fence,stile when=saw_kink tick action=moore_the_stile
+ada: Somebody has moved the stile.
 moore: (very long pause) Aye.
 (He does not put the rifle down.)
 ```
@@ -560,7 +560,7 @@ condition, "if she takes it") and the game sets that flag itself.
 `node_done(w, id)` does everything playing a node does except say it, for a
 node whose lines a cutscene says.
 
-A node can hold several tellings. `[open] ELENA: ...` and `— **Middle:** PERCY:
+A node can hold several tellings. `[open] AGNES: ...` and `— **Middle:** PERCY:
 ...` are lines tagged `open` and `middle`; `play_node(w, id, tag = "middle")`
 plays the untagged lines and that tag's. `play_node(w, id, shot = &closeup)`
 plays every line of it as that close-up (a sprite not drawn yet is no
@@ -898,9 +898,9 @@ A room here can carry the same two, as text files beside its backdrop, found by
 the backdrop's name (priority.odin):
 
 ```text
-tent_row.sprite   tent_row.night.sprite ...   the paintings
-tent_row.depth    per art pixel: the feet line of what is seen there
-tent_row.solid    per art pixel: is the floor there taken
+backyard.sprite   backyard.night.sprite ...   the paintings
+backyard.depth    per art pixel: the feet line of what is seen there
+backyard.solid    per art pixel: is the floor there taken
 ```
 
 **Depth.** Each art pixel holds a canvas y: the line on the floor straight
@@ -950,7 +950,7 @@ every `walk_to` (8 px round) are cleared out of it when the room loads, so a
 door is a door and every interaction point can be stood on.
 
 ```text
-depth_map none            # this room: no depth map (or another's: depth_map tent_row)
+depth_map none            # this room: no depth map (or another's: depth_map backyard)
 solid_map none
 obj gate_open ... whole=true
 ```
@@ -958,7 +958,7 @@ obj gate_open ... whole=true
 **The files** are one run-coded line per art row (`v*n` is n of v):
 
 ```text
-depth tent_row              solid tent_row
+depth backyard              solid backyard
 size 320 200                size 320 200
 .*320                       .*320
 .*57 412*30 .*233           .*120 X*36 .*164
@@ -1031,7 +1031,7 @@ desc when=act3  Two of them. Nobody has touched anything.
 
 obj  shoe   pos=210,180 when=act3
 obj  bodies pos=160,190 when=act3 block=circle:20
-exit gap    area=300,150,20,40 to=fuel_store when=act5
+exit gap    area=300,150,20,40 to=wood_store when=act5
 scenery moon when=act3 A thin moon, and no cloud at all.
 ```
 
@@ -1076,7 +1076,7 @@ UNLOCK DOOR WITH KEY and UNLOCK DOOR are different answers written in any
 order. `action=` names a procedure the game binds with `scene_bind_action`,
 the same way triggers work.
 
-A verb of two words is written with an underscore — `on elena talk_to …` —
+A verb of two words is written with an underscore — `on agnes talk_to …` —
 because half the standard verbs are two words and there is otherwise no
 telling where the verb stops and the sentence starts.
 
@@ -1105,7 +1105,7 @@ obj door pos=600,420 sprite=door walk_to=600,450 reach=box:220,120
   notebook) leaves it going.
 - **Blocked on the way** and not close to the spot: `on_out_of_reach(w, o, .Blocked)`.
 - **No `walk_to`**: the command runs where the player stands, as before.
-- **ASK ELENA ABOUT THE PHOTOGRAPH** never walks to the photograph: after
+- **ASK AGNES ABOUT THE PHOTOGRAPH** never walks to the photograph: after
   "about", the second noun is a topic. GIVE PLATE TO CAT walks to the cat.
 - **GO TO \<thing\>** is the same walk with nothing at the end; GO TO \<exit\>
   heads for the exit. Only when there is a thing or an exit here by that name,
@@ -1147,9 +1147,9 @@ ne.actor_stop_anim(&o.actor)
 ne.player_play(w, "kneel", proc(w: ^ne.World) { ne.say(w, "Nothing under the cot.") })
 ```
 
-A routine says `step elena play wave once` (or `3x`), and the step waits for
+A routine says `step agnes play wave once` (or `3x`), and the step waits for
 it to finish; `play cleaning 4` still holds the pose for four seconds, now
-from its first frame. A cutscene says `2.50 elena play wave once`, `play wave
+from its first frame. A cutscene says `2.50 agnes play wave once`, `play wave
 3x`, or `play chair 3` for three seconds. See `anim.odin`.
 
 ### Through a door, up a ladder
@@ -1231,16 +1231,16 @@ description, verbs and a condition exactly like a lamp does, because it *is*
 an object — one carrying character art and a routine:
 
 ```text
-obj elena pos=100,470 char=elena speed=100 facing=right when=!elena_gone
-text elena She is wiping down the bar, again.
-on elena look     She looks up, and keeps wiping.
-on elena talk_to  Evening, miss. You'll want the far tent.
-routine elena loop
-step elena walk_to 500,470
-step elena play cleaning 4
-step elena face left
-step elena walk_to 100,470
-step elena wait 2
+obj agnes pos=100,470 char=agnes speed=100 facing=right when=!agnes_gone
+text agnes She is wiping down the bar, again.
+on agnes look     She looks up, and keeps wiping.
+on agnes talk_to  Evening, miss. You'll want the far tent.
+routine agnes loop
+step agnes walk_to 500,470
+step agnes play cleaning 4
+step agnes face left
+step agnes walk_to 100,470
+step agnes wait 2
 ```
 
 Steps run in order and, if the routine loops, start again at the end. Each
@@ -1317,12 +1317,12 @@ true from the first minute — and awards them by name as they happen:
 ```odin
 AWARDS := [?]ne.Award {
     {"crate_manifest", "One name booked five months early", 10},
-    {"elena_tent",     "Elena said which tent was hers",    15},
-    {"field_book",     "Fairbank's field book",             20},
+    {"agnes_tent",     "Agnes said which tent was hers",    15},
+    {"logbook",        "Fairbank's logbook",                20},
 }
 w.awards = AWARDS[:]
 
-ne.award(&w, "field_book")   // once; true only the first time
+ne.award(&w, "logbook")      // once; true only the first time
 ne.score_text(&w)            // "45 of 250"
 ne.playtime_text(ne.playtime(&w))  // "1h 23m"
 ```
@@ -1554,9 +1554,9 @@ on the story clock, once — heard if the player is there, and not if not.
 ```odin
 w.beats = BEATS[:]
 BEATS := [?]ne.Beat{
-    {name = "heard_appointment", room = "fire_pit", from = 20*60+20, until = 20*60+28,
+    {name = "heard_appointment", room = "fireside", from = 20*60+20, until = 20*60+28,
      area = {330, 560, 200, 60}, cost = 1, lines = APPOINTMENT[:], on_play = heard_it},
-    {name = "saw_appointment", room = "fire_pit", from = 20*60+20, until = 20*60+28,
+    {name = "saw_appointment", room = "fireside", from = 20*60+20, until = 20*60+28,
      only = "!heard_appointment", lines = SAW_IT[:]},
     {name = "generator", from = 22*60+30, until = 23*60, lines = GENERATOR[:]}, // any room
 }
@@ -1584,7 +1584,7 @@ title and the full description in a big box under it, until Enter.
 ```odin
 w.announcements = ANNOUNCEMENTS[:]
 ANNOUNCEMENTS := [?]ne.Announcement{
-    {name = "an_pool", room = "pool_deck", only = "bodies_found",
+    {name = "an_pool", room = "pool", only = "bodies_found",
      shot = &pool_closeup, title = "The plunge pool", text = "Two of them..."},
 }
 ```
@@ -1632,10 +1632,10 @@ A room is not dimmed as the clock runs; it is **painted again for each light**
 it is seen in, and the engine shows the right painting (light.odin):
 
 ```text
-pool_deck.sprite           day
-pool_deck.sunset.sprite    sun low, shadows one way
-pool_deck.night.sprite     moon, or lamps
-pool_deck.sunrise.sprite   the same as sunset, shadows the other way
+pond_bank.sprite           day
+pond_bank.sunset.sprite    sun low, shadows one way
+pond_bank.night.sprite     moon, or lamps
+pond_bank.sunrise.sprite   the same as sunset, shadows the other way
 ```
 
 The same naming works for any sprite an object wears. A missing painting
@@ -1887,8 +1887,12 @@ the slots past a smaller number. Besides `SLOT_KEYS`, more than sixteen wants:
 it came from and its numbers (`room hall night: yard_night: 0 8 2 ...`), then
 `shown:`, the palette a frame drawn as play draws it actually handed the
 pass, then `window: N px differ from the CPU twin`: that frame's window, read
-back after the pass, against the canvas put through `palette_apply` with the
-shown palette. `!palette audit` draws the room she is in as play draws it (people,
+back after the pass, against the same frame's canvas (kept by `end_canvas`)
+put through `palette_apply` with the shown palette, and `redrawn: N px differ
+from the frame shown`: that canvas against the room drawn once more. A
+non-zero `redrawn` is something lost from the frame, not the pass: the first
+tinted draw once made the ride's render targets inside the canvas's texture
+mode and unbound it (`begin_canvas` now makes them first). `!palette audit` draws the room she is in as play draws it (people,
 boxes, the prompt) in every light it has a painting or a palette line for;
 `!palette audit screen` audits the screen as it stands (a held peep, a cut's
 shot, a close-up, a ride glance). Each screen gets a line, `<palette>: N
@@ -1971,7 +1975,7 @@ The engine does one thing with them (`passer.odin`): **now and then somebody
 walks past.**
 
 ```odin
-ne.set_passer(&w, {character = "stranger", chance = 0.10, max_delay = 20, only = "light_night"})
+ne.set_passer(&w, {character = "hiker", chance = 0.10, max_delay = 20, only = "light_night"})
 ```
 
 Each time the player comes into a room that is `indoors`, has a window open,
@@ -2021,11 +2025,11 @@ matching place, still walking. A side is a line in the scene file
 (side.odin):
 
 ```text
-side north to=inside_path span=384,640
-side east  to=banda_front span=400,608 name=banda
+side north to=garden_path span=384,640
+side east  to=porch_front span=400,608 name=porch
 side south to=track span=448,576 gate=g1
 shut south Padlocked at dusk. One key, on his belt.
-side west  to=donga span=400,608 arrive=880,560
+side west  to=gully span=400,608 arrive=880,560
 ```
 
 - **`span=lo,hi`** is the stretch of the side the walk band crosses, measured
@@ -2047,7 +2051,7 @@ side west  to=donga span=400,608 arrive=880,560
   just that spot in the room it names (a signposted walk to the airstrip).
   She arrives standing: the arrow keys' heading is dropped, so she never
   walks off the end of one long walk into the next.
-- **`when=`** false and the side is not there. **`name=`** is a noun: GO BANDA
+- **`when=`** false and the side is not there. **`name=`** is a noun: GO PORCH
   walks to it, as an exit's name does.
 
 Three ways over, as for a deadly edge (edge.odin), and **an edge always wins**
@@ -2062,7 +2066,7 @@ where both could apply: a drop is never a doorway.
   anywhere else walks as it always did.
 - **Typed**: `ne.go_compass(w, "north")` walks to the side that way (straight
   across if she can) and over; a room with no side that way falls back to the
-  exit whose doorway lies furthest that way, which is what interiors use. `ne.head_for_room(w, "banda_front")` is GO TO a
+  exit whose doorway lies furthest that way, which is what interiors use. `ne.head_for_room(w, "porch_front")` is GO TO a
   neighbour, by exit or side; `head_for_exit` finds a side by its `name=`.
 
 `ne.cross_player(w, .East)` crosses her from wherever she stands, gates or no
@@ -2075,7 +2079,7 @@ room at once, so its two sides can never disagree:
 
 ```odin
 GATES := [?]ne.Gate {
-    {name = "g1", shut = "dusk,!main_gate_open", text = "Padlocked at dusk."},
+    {name = "g1", shut = "dusk,!farm_gate_open", text = "Padlocked at dusk."},
 }
 w.gates = GATES[:]   // before load_scenes: a gate= nobody declared fails the load
 ```
@@ -2095,10 +2099,10 @@ without giving the case away (`keep_out.odin`).
 
 ```odin
 KEEP_OUTS := [?]ne.Keep_Out {
-    {room = "fuel_store", from = 17*60+36, until = 17*60+48, out_by = "south",
+    {room = "wood_store", from = 17*60+36, until = 17*60+48, out_by = "south",
      text = "Somebody's round the back of the store. I'll come back.",
      out  = "Somebody coming, round the store. I'll come back."},
-    {room = "fuel_store", only = "dragging_now", out_by = "south", text = "...", out = "..."},
+    {room = "wood_store", only = "dragging_now", out_by = "south", text = "...", out = "..."},
 }
 w.keep_outs = KEEP_OUTS[:]
 ```
@@ -2264,8 +2268,8 @@ in its own order, on a loop the player can learn and cannot steer.
 
 ```odin
 STOAT_LOOKS := [?]ne.Glance{
-    {look = "beam", room = "tent_row", at = {460, 330}, secs = 3, line = "Along the beam."},
-    {look = "moth", room = "tent_row", at = {700, 230}, secs = 4, zoom = 2.4},
+    {look = "beam", room = "backyard", at = {460, 330}, secs = 3, line = "Along the beam."},
+    {look = "moth", room = "backyard", at = {700, 230}, secs = 4, zoom = 2.4},
     {look = "shout", secs = 1, leaves = true}, // the host breaks off
 }
 w.hosts = HOSTS[:] // ne.Host{name = "stoat", from = 20*60, until = 28*60, camera = {...}, attention = STOAT_LOOKS[:]}
@@ -2300,7 +2304,7 @@ w.hosts = HOSTS[:] // ne.Host{name = "stoat", from = 20*60, until = 28*60, camer
   hours, or in a moment only a scene makes (`only = "surviving"`). RIDE takes
   the first declaration that is here and awake, and otherwise reports the
   nearest miss. `room` pins a declaration to one scene: the same stoat in the
-  tent row's beams and in the fuel store's rafters, looking at different
+  backyard's beams and in the wood store's rafters, looking at different
   things.
 - **While riding** the prompt still works. WAIT is the next glance; STAND, WAKE
   and EXIT come back; LOOK says the glance again. Anything else goes to
@@ -2422,10 +2426,10 @@ from it.
 
 ```odin
 HINTS := [?]ne.Hint {
-    {award = "the_photograph", needs = "act2", place = "banda",
-     nudge = "The banda has a wall I have not looked at.",
+    {award = "the_photograph", needs = "act2", place = "porch",
+     nudge = "The porch has a wall I have not looked at.",
      clearer = "There is a photograph on it, and nobody has dusted it.",
-     answer = "In the banda, the photograph on the wall.",
+     answer = "In the porch, the photograph on the wall.",
      does = "look at photograph"},
 }
 w.hints = HINTS[:]
@@ -2569,7 +2573,7 @@ A line starting `!` is the harness talking to the game. The engine's:
 | `!typing <words>` | leave words in the typing line, unsent: a `--shot` of the prompt with a command half typed |
 | `!cuts` | every cutscene loaded: `<name>: <secs>s in <room>, <n> cast, <n> cue(s), <n> line(s)` |
 | `!cut <name>` | play one here, as `play_cutscene` would; it prints `[cutscene <name>]`, its lines, `[end <name>]` |
-| `!sound` | what she can hear: `ambience <name>; loops <the loops of what is here>; music <name>; bed <name> at <volume>; played <every sound played since the last !sound>` — a name with no baked file behind it is `(silent: no such sound)`, and one played several times running is `<name> x<n>`. The music is the cue over it if there is one, with how loud if not full (where it comes from, ducked) and what it holds: `music kite at 0.60 over night`. A cue that plays once (`play_over`) is played out at once, as its frames would, printing `[cue <name>]`, and is among the played |
+| `!sound` | what she can hear: `ambience <name>; loops <the loops of what is here>; music <name>; bed <name> at <volume>; played <every sound played since the last !sound>` — a name with no baked file behind it is `(silent: no such sound)`, and one played several times running is `<name> x<n>`. The music is the cue over it if there is one, with how loud if not full (where it comes from, ducked) and what it holds: `music hawk at 0.60 over night`. A cue that plays once (`play_over`) is played out at once, as its frames would, printing `[cue <name>]`, and is among the played |
 | `!stand x,y [facing]` | put her there, no walking |
 | `!people` | everybody drawn here: `name x,y [pose]`, and `(coming)` or `(going)` while they walk on or off through a side, at the place they are going to or from; `nobody` (probe.odin) |
 | `!put <obj>[/n] x,y` | move an object or a person (`/n`: the nth line of that name) |
@@ -2594,7 +2598,7 @@ A line starting `!` is the harness talking to the game. The engine's:
 
 A death prints `[dead: <reason>]` — there are no frames to play it out in —
 and `!restore` presses the death box's Restore: back to the death's restore
-point if it named one that was made (`restored "the gap": the_gap at 00:30`),
+point if it named one that was made (`restored "the stile": the_stile at 00:30`),
 otherwise the newest save (`restored slot -1: ...`). Run
 it with `XDG_DATA_HOME` pointing somewhere empty for a fresh profile; `just
 smoke` always does.
@@ -2640,12 +2644,12 @@ in the game's voice. With it on they work in `--script` too.
 | `TELEPORT` / `TELEPORT LIST` | every room, a page at a time (Enter for the next) |
 | `TIMETRAVEL <time>` | the clock on to then, as `!at` runs it (`clock_at_least`): 20:00, 2000, 20.00, 20h, 20h30, 8pm, 8:30pm, noon, midnight. `TIME TRAVEL` is the same. On its own: the time now, and how |
 
-A place is a room's name (`fuel_store`), the name with spaces, or a word in
-`World.dev.places` with every synonym the vocabulary gives it (`{"gap",
-"fuel_store"}` brings "the gap", "overlap"). Case, spacing and a leading "the"
+A place is a room's name (`wood_store`), the name with spaces, or a word in
+`World.dev.places` with every synonym the vocabulary gives it (`{"stile",
+"wood_store"}` brings "the stile", "the steps"). Case, spacing and a leading "the"
 or "to" do not matter. The order: a room's own name; a word of the game's,
 which if it names several rooms lists them; the start of exactly one room's
-own name ("kitchen y"); the start of any name, if only one room has it. Not
+own name ("dairy y"); the start of any name, if only one room has it. Not
 found, it lists the nearest by spelling.
 
 A time goes on the story's day, `World.dev.day` (from and until, on the game's
@@ -2675,15 +2679,15 @@ a crash or a closed window keeps everything up to the last one.
 
 ```log
 time   room            status                              input                    route               gap           response
-16:20  main_gate       act2 day; ledger,daybook,manifest   take padlock             game                no-verb       It isn't mine, and out here that matters more than it does at home.
-16:20  main_gate       act2 day; ledger,daybook,manifest   look at padlock          object:padlock.look               Open on the hasp, for now. He will close it himself at dusk.
-16:20  main_gate>kite  act2 day riding:kite; ledger,...    wait                     ride                              (turning) Round, and the whole escarpment tilts like a plate somebody is carrying.
+16:20  farm_gate       act2 day; ledger,daybook,manifest   take padlock             game                no-verb       It isn't mine, and out here that matters more than it does at home.
+16:20  farm_gate       act2 day; ledger,daybook,manifest   look at padlock          object:padlock.look               Open on the hasp, for now. He will close it himself at dusk.
+16:20  farm_gate>hawk  act2 day riding:hawk; ledger,...    wait                     ride                              (turning) Round, and the whole hill tilts like a plate somebody is carrying.
 ```
 
 | Column | |
 | --- | --- |
 | `time` | the story clock (HH:MM) when it was typed; the play clock (`+M:SS`) in a game without one |
-| `room` | the scene and where she stood, `tent_row (50,612)`; `room>host` while riding, `room@aperture` at a peep |
+| `room` | the scene and where she stood, `backyard (50,612)`; `room>host` while riding, `room@aperture` at a peep |
 | `status` | `World.on_status(w)`, a short line of the game's (the act, what she carries); without one, the light and the names of what she carries (`default_status`) |
 | `input` | exactly as typed |
 | `route` | how it was handled: `parse:unknown <word>`, `parse:no-antecedent`, `answer` (a pending question took it), `ride`, `peep:<object>`, `object:<name>.<verb>` (an object's own verb), `object:<name>.look` (its description), `scene`, `game` (the world's `on_command`), `walk` (GO TO, or a way out), `out-of-reach` (when she set off and could not get there: where she stopped, and the spot and the thing she was walking to), `ignored:cutscene`, `unanswered` (nobody has an `on_command`). A command that walks her over to something is recorded as what was done when she got there |
@@ -2758,7 +2762,7 @@ The details:
 - **The scene is stored by name**, not by index, so a save survives the rooms being reordered — which happens every time a game grows a scene.
 - **Saves are the player's, not the project's**, so they go under the user's data directory. A `save_name` with a slash in it is taken as the folder itself, for a portable build or a test.
 - **`save_infos`** lists every slot without loading any of them — title, when, which room, how long — which is what a save window will draw. `any_save` and `newest_save` are what a Restore button needs.
-- **Restore points** are saves kept in memory under a name, for a death to go back to: `restore_point(w, "the question")` saves the world as it is now; `restore_point(w, "the gap", "the_gap", {760, 470})` saves it now but standing somewhere else (the death on the path restores to the gate where the lamp was). A `Death` with `restore = "the gap"` makes the box's Restore load that point, whatever was autosaved since; a point never made falls back to the newest save. Writing a point again replaces it; a new game forgets them all, and they are not written to disk. `has_restore_point`, `load_restore_point`.
+- **Restore points** are saves kept in memory under a name, for a death to go back to: `restore_point(w, "the question")` saves the world as it is now; `restore_point(w, "the stile", "the_stile", {760, 470})` saves it now but standing somewhere else (the death on the path restores to the gate where the lamp was). A `Death` with `restore = "the gap"` makes the box's Restore load that point, whatever was autosaved since; a point never made falls back to the newest save. Writing a point again replaces it; a new game forgets them all, and they are not written to disk. `has_restore_point`, `load_restore_point`.
 - **Restoring clears the moment it was restored in** as well as a death:
   running timers, a question waiting for an answer, a conversation half
   read, an open overlay. None of it is in a save and none of it survives one.
@@ -2797,12 +2801,12 @@ real scene, so the moment it ends the player is standing where it left them.
 ```text
 cut arrival scene=veranda
 cast ada  char=ada  at=240,470 facing=right
-cast heir char=heir at=760,470 facing=left
+cast aunt char=aunt at=760,470 facing=left
 
 0.00 ada  walk_to 480,470
-2.20 heir face left
-2.60 heir say You're the agency girl.
-3.00 line A1.VR.HEIR 2-4
+2.20 aunt face left
+2.60 aunt say You're the new girl.
+3.00 line A1.VR.AUNT 2-4
 6.00 camera shake 0.40
 8.00 end
 ```
@@ -3126,9 +3130,21 @@ palette, and there is no second line for that; a header `palette` line that
 is not one name fails the picture. `pal b 6` names slot 6 by its
 number: the same colour as `pal b 170,85,0,255`, read the same way. The slot
 is the first word after the key, and anything after it is a comment that
-starts with `#`: `pal b 6 # was 12` is slot 6, and `pal b 6 7` fails. Nothing
-writes that form yet (the tools save RGBA), and with key colours an RGBA
-legend already is a slot.
+starts with `#`: `pal b 6 # was 12` is slot 6, and `pal b 6 7` fails.
+A picture that names any slot by its number is written back by the tools with
+every slot colour as its number (`slot_legends`); one in RGBA is written in
+RGBA until `nart convert` rewrites its legends, and a new picture nart makes
+in bEGA is written in slots. With key colours an RGBA legend already is a
+slot, so the two load the same.
+
+A picture's comments are kept when a tool saves it through the engine
+(`picture_notes.odin`): a comment line stays above the line it stood above, a
+comment after a line stays at its end, and a comment whose line is gone (a
+legend no pixel uses any more) moves to the end of the file. A frame's comment
+goes with its frame when a frame is removed. A trailing comment is never read:
+`ramp brass 000000 AA5500 # a decade old` has two tones, and `frame 1 # hold=4
+later` holds one tick. A close-up's notes on who stands where and which clue
+it shows survive an edit.
 
 ```text
 # potato.char — one person: every pose, sharing one palette

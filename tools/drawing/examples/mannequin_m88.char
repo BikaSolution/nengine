@@ -3,22 +3,22 @@
 character guide
 size 53 91
 mode bega
-pal # 0,0,0,255
-pal o 0,0,170,255
-pal + 0,170,0,255
-pal * 0,170,170,255
-pal = 170,0,0,255
-pal x 170,0,170,255
-pal X 170,85,0,255
-pal % 170,170,170,255
-pal & 85,85,85,255
-pal $ 85,85,255,255
-pal @ 85,255,85,255
-pal A 85,255,255,255
-pal B 255,85,85,255
-pal C 255,85,255,255
-pal D 255,255,85,255
-pal E 255,255,255,255
+pal # 0
+pal o 1
+pal + 2
+pal * 3
+pal = 4
+pal x 5
+pal X 6
+pal % 7
+pal & 8
+pal $ 9
+pal @ 10
+pal A 11
+pal B 12
+pal C 13
+pal D 14
+pal E 15
 part front frames=1
 frame 0
 .....................................................

@@ -6,6 +6,7 @@
 //     background/  .sprite   a room, 320x200, with its floor drawn over it
 //     character/   .char     a person: ten poses sharing one palette
 //     cutscene/    .cut      a room, a cast, and cues on a clock
+//     palette/     .palette  the sixteen colours a screen shows
 //
 // They are one program rather than four because they share a clipboard and a
 // palette, and copying a patch of pixels out of a sprite and into a character
@@ -39,6 +40,7 @@ import ui "../ui"
 import "./background"
 import "./character"
 import "./cutscene"
+import pal_ed "./palette"
 import "./sprite"
 import "core:fmt"
 import "core:os"
@@ -46,7 +48,26 @@ import "core:strings"
 import rl "vendor:raylib"
 
 main :: proc() {
-	args := os.args[1:]
+	// `--game <folder>`: the game a picture is seen in when its path does not
+	// say (pixel's game_assets). `--seen <choice>`: what a picture is seen
+	// through (pixel's seen.odin): `default`, `palette <name or file>`, or
+	// `<room> <light> [line]`; for the editor, and for `sprite png` and
+	// `character png`. Both may stand anywhere on the line.
+	args := make([dynamic]string, context.temp_allocator)
+	for i := 1; i < len(os.args); i += 1 {
+		a := os.args[i]
+		if (a == "--game" || a == "--seen") && i + 1 < len(os.args) {
+			if a == "--game" do pixel.game_dir = os.args[i + 1]
+			else do pixel.seen_start = os.args[i + 1]
+			i += 1
+			continue
+		}
+		append(&args, a)
+	}
+	if pixel.game_dir != "" && !os.is_dir(pixel.game_dir) {
+		fmt.eprintfln("nart: --game %v: no such folder", pixel.game_dir)
+		os.exit(1)
+	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "help", "-h", "--help":
@@ -70,10 +91,16 @@ main :: proc() {
 		case "dither":
 			if !dither_cmd(args[1:]) do os.exit(1)
 			return
+		case "palette":
+			if !palette_cmd(args[1:]) do os.exit(1)
+			return
+		case "convert":
+			if !convert_cmd(args[1:]) do os.exit(1)
+			return
 		}
 	}
 
-	flags := ui.parse_flags(args)
+	flags := ui.parse_flags(args[:])
 	app := App{}
 
 	// A file to open, a folder to go looking in, or neither.
@@ -91,7 +118,11 @@ main :: proc() {
 	case .File:
 		kind, known := kind_of_path(arg)
 		if !known {
-			fmt.eprintfln("nart: %v is not a .sprite, a .char or a .cut", arg)
+			fmt.eprintfln("nart: %v is not a .sprite, a .char, a .cut or a .palette", arg)
+			os.exit(1)
+		}
+		if pixel.seen_start != "" && (kind == .Cutscene || kind == .Palette) {
+			fmt.eprintln("nart: --seen is for a .sprite or a .char")
 			os.exit(1)
 		}
 		app.kind = kind
@@ -100,6 +131,7 @@ main :: proc() {
 
 	app.find = flags.find
 	ui.run({title = "nart", size = flags.window, shot = flags.shot, frames = flags.frames, events = flags.events}, &app, frame, app_close)
+	if pixel.seen_failed do os.exit(1)
 }
 
 usage :: proc() {
@@ -110,17 +142,28 @@ usage :: proc() {
   nart <folder>                      browse, starting there
   nart --find lamp                   browse, already searching
   nart <file> --window 900x600 --shot out.png [--frames N]
+  nart <file> --seen "<room> <light> [line]"  seen through a room's palette
+                                     (no line: the room as it opens)
+  nart <file> --seen "palette <name>"         ... or one palette, or default
+  nart <file> --seen "palette <path.palette>" ... or a palette file (a draft)
+  nart <file> --game <folder>        the game it is seen in, when its path
+                                     does not say (else: the assets folder in
+                                     the path, or the first one above it)
+  NENGINE_HIDDEN=1 nart <file> --seen "<room> <light>" --shot out.png
+                                     an agent's look: hidden, one shot
 
 sprite            (also: background, for one the size of the screen)
   sprite new <file> [w] [h] [frames] a blank sprite
   sprite info <file>                 size, frames, palette
   sprite resize <file> <w> <h>       change the grid, keeping what still fits
-  sprite png <file> <out.png> [scale] export a picture of it
+  sprite png <file> <out.png> [scale] [--seen ...]  export a picture of it,
+                                     through its palette, or --seen's
 
 character
   character new <file> [name]        a character with every pose, blank
   character info <file>              its poses, and which are still empty
-  character png <file> <out.png> [scale]  every pose on one sheet, to look at
+  character png <file> <out.png> [scale] [--seen ...]  every pose on one
+                                     sheet, to look at (the people tint not applied)
   character part add <file> <name> [frames] [fps]   an extra pose, blank
   character part copy <file> <from> <to>            an extra, starting as a copy
   character part rename <file> <old> <new>          extras only
@@ -135,10 +178,27 @@ colour            (.sprite and .char alike)
   mode <file>                        which mode it is, and what breaks it
   mode <file> bega|fega|vga          change it, snapping every colour to fit
   ramp <file>                        its materials, and what each reads as
-  ramp <file> <name> <hex>...        a material: its tones, darkest first
+  ramp <file> <name> <colour>...     a material: its tones, darkest first
   ramp <file> remove <name>
   dither <file> <from> <with> <ratio> [pattern]
                                      make a flat colour a dither of two
+                                     (a colour: a slot, 0-15, or hex AA5500)
+
+palette           (nengine's README, "Palettes")
+  palette new <file.palette> [from.palette]  the card's own sixteen, or a copy
+  palette check [--slots] <file>...  a .palette, or a picture's legends and its
+                                     palette line: slots in range, names known
+                                     (--slots: an RGBA legend is a fault too)
+  palette sheet <room> [out.png] [--scale N] [--with <char>,...]
+          [--flags <flag>,...] [--try <light>=<file.palette>]
+                                     the room in each light it has, through each
+                                     of its palettes, with its objects and its
+                                     people beside it (people's tint not applied)
+  convert [--dry] [--follow] <file>... a picture's RGBA legends as slots (pal X 6),
+                                     nothing else changed; refused if a colour
+                                     is not one of the sixteen, or the file is
+                                     a link (--follow writes through it)
+  nart <file.palette>                edit one: 16 of the 64, slot names, pairs
 
   bega  the sixteen an EGA card came up in
   fega  any of the sixty-four it can make
@@ -155,6 +215,7 @@ Kind :: enum {
 	Background,
 	Character,
 	Cutscene,
+	Palette,
 }
 
 App :: struct {
@@ -170,6 +231,7 @@ App :: struct {
 	backdrop: background.Editor,
 	person:   character.Editor,
 	cut:      cutscene.Editor,
+	palette:  pal_ed.Editor,
 }
 
 // Everything nart edits is listed together, because you rarely know which one
@@ -184,6 +246,7 @@ KINDS := [?]ui.File_Kind {
 	},
 	{suffix = ".char", label = "char", color = {240, 190, 120, 255}, blank = character_blank},
 	{suffix = ".cut", label = "cut", color = {200, 180, 240, 255}, blank = cutscene_blank},
+	{suffix = ".palette", label = "palette", color = {150, 220, 160, 255}, blank = palette_blank},
 }
 
 SPRITE_FIELDS := [?]ui.New_Field {
@@ -198,6 +261,7 @@ kind_of_path :: proc(path: string) -> (Kind, bool) {
 	switch {
 	case strings.has_suffix(path, ".char"): return .Character, true
 	case strings.has_suffix(path, ".cut"):  return .Cutscene, true
+	case strings.has_suffix(path, ".palette"): return .Palette, true
 	case strings.has_suffix(path, ".sprite"):
 		return .Background if background.is_backdrop(path) else .Sprite, true
 	}
@@ -209,12 +273,14 @@ frame :: proc(data: rawptr, status: ^ui.Status) -> bool {
 
 	if !app.browsing {
 		if !app.opened do open_editor(app)
+		if pixel.seen_failed do return false // --seen named nothing: said, and stop
 		alive := false
 		switch app.kind {
 		case .Sprite:     alive = sprite.step(&app.sprite, status)
 		case .Background: alive = background.step(&app.backdrop, status)
 		case .Character:  alive = character.step(&app.person, status)
 		case .Cutscene:   alive = cutscene.step(&app.cut, status)
+		case .Palette:    alive = pal_ed.step(&app.palette, status)
 		}
 		if alive do return true
 		back_to_browser(app)
@@ -270,6 +336,7 @@ open_editor :: proc(app: ^App) {
 	case .Background: background.open(&app.backdrop, app.path)
 	case .Character:  character.open(&app.person, app.path)
 	case .Cutscene:   cutscene.open(&app.cut, app.path, assets_near(app.path))
+	case .Palette:    pal_ed.open(&app.palette, app.path)
 	}
 }
 
@@ -280,6 +347,7 @@ close_editor :: proc(app: ^App) {
 	case .Background: background.close(&app.backdrop)
 	case .Character:  character.close(&app.person)
 	case .Cutscene:   cutscene.close(&app.cut)
+	case .Palette:    pal_ed.close(&app.palette)
 	}
 	app.opened = false
 }
@@ -306,6 +374,7 @@ art_detail :: proc(ctx: rawptr, path: string, kind: int) -> string {
 	switch k {
 	case .Character:  return character.detail(path)
 	case .Cutscene:   return cutscene.detail(path)
+	case .Palette:    return pal_ed.detail(path)
 	case .Background: return background.detail(path)
 	case .Sprite:     return sprite.detail(path)
 	}
@@ -320,13 +389,14 @@ art_preview :: proc(ctx: rawptr, path: string, kind: int, area: rl.Rectangle) ->
 	// A cutscene isn't pixels, so it draws its own summary rather than going
 	// through the pixel engine's pane.
 	if k == .Cutscene do return cutscene.preview(path, area)
+	if k == .Palette do return pal_ed.preview(path, area)
 
 	if !pixel.browse_showing(&app.browse, path) {
 		switch k {
 		case .Character:  character.fill_browse(&app.browse, path)
 		case .Background: background.fill_browse(&app.browse, path)
 		case .Sprite:     sprite.fill_browse(&app.browse, path)
-		case .Cutscene:   // handled above
+		case .Cutscene, .Palette: // handled above
 		}
 	}
 	return pixel.browse_draw(&app.browse, area)
@@ -347,6 +417,10 @@ character_blank :: proc(path, name: string, opts: []int) -> bool {
 
 cutscene_blank :: proc(path, name: string, opts: []int) -> bool {
 	return cutscene.write_blank(path, name)
+}
+
+palette_blank :: proc(path, name: string, opts: []int) -> bool {
+	return pal_ed.write_blank(path, name)
 }
 
 // --- sprite ---
@@ -391,20 +465,12 @@ sprite_cmd :: proc(args: []string) -> bool {
 		if !ok do return ui.fail("sprite png: could not read %v", path)
 		defer ne.sprite_data_destroy(&d)
 		scale := i32(ui.num(args, 3, 4))
-		// No window, so paint the image on the CPU rather than the GPU.
-		img := rl.GenImageColor(d.w * d.frames * scale, d.h * scale, rl.BLANK)
+		p, seen, read := png_palette(path, d.own_palette, "", pixel.seen_start)
+		if !read do return false
+		img := sprite_png_image(&d, scale, p)
 		defer rl.UnloadImage(img)
-		for f in 0 ..< d.frames {
-			for y in 0 ..< d.h {
-				for x in 0 ..< d.w {
-					idx := int(ne.sprite_data_at(&d, f, x, y)^)
-					if idx == 0 || idx >= len(d.palette) do continue
-					rl.ImageDrawRectangle(&img, (f * d.w + x) * scale, y * scale, scale, scale, d.palette[idx].color)
-				}
-			}
-		}
 		if !rl.ExportImage(img, fmt.ctprintf("%v", args[2])) do return ui.fail("sprite png: could not write %v", args[2])
-		fmt.printfln("wrote %v", args[2])
+		fmt.printfln("wrote %v  (seen: %v)", args[2], seen)
 		return true
 	}
 	return ui.fail("sprite: don't know %v", args[0])
@@ -455,6 +521,8 @@ character_cmd :: proc(args: []string) -> bool {
 		if !ok do return ui.fail("character png: could not read %v", path)
 		defer ne.character_destroy(&c)
 		scale := i32(ui.num(args, 3, 4))
+		p, seen, read := png_palette(path, "", pixel.asset_base(path), pixel.seen_start)
+		if !read do return false
 
 		wide, tall: i32
 		for &p in c.parts {
@@ -478,8 +546,9 @@ character_cmd :: proc(args: []string) -> bool {
 			}
 			y += p.data.h + 1
 		}
+		ne.palette_apply(&img, p) // as the screen's pass shows it; the grey ground is no slot
 		if !rl.ExportImage(img, fmt.ctprintf("%v", args[2])) do return ui.fail("character png: could not write %v", args[2])
-		fmt.printfln("wrote %v  (%v poses, %vx%v)", args[2], len(c.parts), wide * scale, tall * scale)
+		fmt.printfln("wrote %v  (%v poses, %vx%v; seen: %v)", args[2], len(c.parts), wide * scale, tall * scale, seen)
 		return true
 	}
 	return ui.fail("character: don't know %v", args[0])

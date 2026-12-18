@@ -77,6 +77,9 @@ DEFAULT_MODE :: ne.Palette_Mode.BEGA
 new_data :: proc(name: string, w, h, frames: i32, mode := DEFAULT_MODE) -> ne.Sprite_Data {
 	d := ne.sprite_data_new(name, w, h, frames)
 	ne.sprite_data_set_mode(&d, mode)
+	// A new picture in the sixteen is drawn in slots, and says so: its
+	// legends are written as slot numbers (`pal X 6`).
+	d.slot_legends = mode == .BEGA
 	return d
 }
 
@@ -90,6 +93,7 @@ Canvas :: struct {
 	dither: Dither, // two tones in a pattern, which in bEGA is how you shade. See dither.odin
 	brush:  Brush,
 	swatch: f32, // how big the palette squares are drawn. Remembered between runs
+	seen:   Seen, // the palette the picture is drawn through (seen.odin)
 
 	// The art is uploaded to the GPU once and re-uploaded when it changes.
 	// A backdrop is 320x200, which is sixty-four thousand cells: drawing
@@ -119,6 +123,7 @@ canvas_select_all :: proc(c: ^Canvas, d: ^ne.Sprite_Data) {
 }
 
 canvas_destroy :: proc(c: ^Canvas) {
+	seen_close(&c.seen)
 	if c.tex.id != 0 do rl.UnloadTexture(c.tex)
 	delete(c.pixels)
 	c^ = {}
@@ -312,7 +317,10 @@ canvas_draw :: proc(c: ^Canvas, d: ^ne.Sprite_Data, frame: i32, area: rl.Rectang
 		rl.DrawRectangleRec(whole, {48, 48, 56, 255})
 	}
 
+	// Through the palette it is seen in, as the game's screen pass shows it.
+	ne.screen_pass_begin(seen_palette(&c.seen))
 	rl.DrawTexturePro(c.tex, {0, 0, f32(d.w), f32(d.h)}, whole, 0, 0, rl.WHITE)
+	ne.screen_pass_end()
 
 	if c.grid && c.view.zoom >= 6 {
 		for x in 0 ..= d.w {
@@ -379,16 +387,25 @@ canvas_palette :: proc(c: ^Canvas, d: ^ne.Sprite_Data, x, y, width: f32) -> f32 
 	}
 
 	per_row := max(int(width / (sw + 2)), 1)
+	swatch_at :: proc(i, per_row: int, x, y, sw: f32) -> rl.Rectangle {
+		return {x + f32(i % per_row) * (sw + 2), y + f32(i / per_row) * (sw + 2), sw, sw}
+	}
+	// The squares through the palette, as the picture is; their frames not.
+	ne.screen_pass_begin(seen_palette(&c.seen))
+	for col, i in shown do rl.DrawRectangleRec(swatch_at(i, per_row, x, y, sw), col)
+	ne.screen_pass_end()
+	// Seen through a palette that is not the card's own, two slots may show
+	// one colour (the night's trick): each square says which slot it is.
+	numbered := d.mode == .BEGA && seen_palette(&c.seen) != ne.PALETTE_DEFAULT && sw >= 14
 	for col, i in shown {
-		r := rl.Rectangle {
-			x + f32(i % per_row) * (sw + 2),
-			y + f32(i / per_row) * (sw + 2),
-			sw,
-			sw,
-		}
-		rl.DrawRectangleRec(r, col)
+		r := swatch_at(i, per_row, x, y, sw)
 		picked := col == c.ink
 		rl.DrawRectangleLinesEx(r, 2 if picked else 1, ui.GOLD if picked else ui.EDGE)
+		if numbered && i < legal {
+			n := fmt.tprintf("%v", i)
+			rl.DrawRectangleRec({r.x + 1, r.y + 1, f32(len(n)) * 6 + 3, 11}, {0, 0, 0, 170})
+			ui.label(i32(r.x) + 2, i32(r.y) + 1, n, ui.INK, 10)
+		}
 		if i >= legal {
 			rl.DrawLineEx({r.x, r.y}, {r.x + r.width, r.y + r.height}, 1, ui.GOLD)
 		}
@@ -402,6 +419,13 @@ canvas_palette :: proc(c: ^Canvas, d: ^ne.Sprite_Data, x, y, width: f32) -> f32 
 // colour has a name a person drawing is actually thinking in — "brown", not
 // "#AA5500".
 canvas_ink_name :: proc(c: ^Canvas, d: ^ne.Sprite_Data) -> string {
+	// Seen through another palette, a slot is named as that palette shows it.
+	if seen_chosen(&c.seen) {
+		if slot, is_slot := ne.palette_slot(c.ink); is_slot {
+			p := seen_palette(&c.seen)
+			return fmt.tprintf("slot %v, ega %v", slot, p[slot])
+		}
+	}
 	if d.mode == .BEGA {
 		for col, i in ne.BEGA do if col == c.ink do return ne.BEGA_NAMES[i]
 	}

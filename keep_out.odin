@@ -10,7 +10,7 @@ import "core:fmt"
 //     w.keep_outs = KEEP_OUTS[:]
 //
 //     KEEP_OUTS := [?]ne.Keep_Out {
-//         {room = "fuel_store", from = 17*60+36, until = 17*60+48, out_by = "south",
+//         {room = "wood_store", from = 17*60+36, until = 17*60+48, out_by = "south",
 //          text = "Voices behind the store, kept low. It can finish without me.",
 //          out  = "Voices, close. I'll come back."},
 //     }

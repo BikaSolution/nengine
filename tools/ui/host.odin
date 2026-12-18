@@ -127,7 +127,7 @@ run :: proc(w: Window, app: rawptr, frame: Frame_Proc, close: Close_Proc = nil) 
 }
 
 // raylib's TakeScreenshot glues the working directory onto whatever it is
-// given, so an absolute path becomes /home/you/project//tmp/shot.png and the
+// given, so an absolute path becomes ~/project//tmp/shot.png and the
 // write fails with a warning nobody reads. Grabbing the frame and exporting
 // it ourselves honours the path as typed, which is what `--shot /tmp/x.png`
 // plainly means.

@@ -275,14 +275,14 @@ sides_are_added_shut_moved_and_removed_a_line_at_a_time :: proc(t: ^testing.T) {
 border_exits_are_proposed_as_sides :: proc(t: ^testing.T) {
 	d: Doc
 	defer doc_destroy(&d)
-	// main_gate as it was: the compound west, the track south behind a
+	// farm_gate as it was: the compound west, the track south behind a
 	// three-line gate, and the hut's door in the middle of the floor.
-	doc_set_text_all(&d, `scene main_gate
+	doc_set_text_all(&d, `scene farm_gate
 walk 4,506 358,422 666,422 1018,496 1018,634 320,634 154,592 4,550
-exit compound area=0,505,24,42 to=fire_pit arrive=512,590
+exit compound area=0,505,24,42 to=fireside arrive=512,590
 exit track area=420,612,190,24 to=track arrive=512,420 when=!dusk
-exit track area=420,612,190,24 to=track arrive=512,420 when=main_gate_open
-exit track area=420,612,190,24 to=track arrive=512,420 when=dusk,!main_gate_open closed=true
+exit track area=420,612,190,24 to=track arrive=512,420 when=farm_gate_open
+exit track area=420,612,190,24 to=track arrive=512,420 when=dusk,!farm_gate_open closed=true
 shut track Padlocked at dusk.
 exit hut area=500,500,40,40 to=moore_hut arrive=512,580
 `)

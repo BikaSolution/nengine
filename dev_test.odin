@@ -35,18 +35,18 @@ room :: proc(t: ^testing.T, text: string) -> Scene {
 @(private = "file")
 DEV_WORDS := [?]Word {
 	{.Verb, "look", "l"},
-	{.Noun, "gap", "the gap, overlap, nine feet"},
-	{.Noun, "officestep", "office step, the office step"},
-	{.Noun, "tent6", "tent 6, tent six, sixth tent"},
-	{.Noun, "office", "the office"},
+	{.Noun, "stile", "the stile, the steps, two steps"},
+	{.Noun, "frontstep", "front step, the front step"},
+	{.Noun, "cottage6", "cottage 6, cottage six, sixth cottage"},
+	{.Noun, "house", "the house"},
 }
 
 @(private = "file")
 DEV_PLACES := [?]Place_Name {
-	{"gap", "fuel_store"},
-	{"office", "admin"}, {"office", "office_step"}, {"officestep", "office_step"},
-	{"tent6", "tent_row_south"},
-	{"kitchen", "kitchen_yard"},
+	{"stile", "wood_store"},
+	{"house", "study"}, {"house", "front_step"}, {"frontstep", "front_step"},
+	{"cottage6", "cottage_row_south"},
+	{"dairy", "dairy_yard"},
 }
 
 // A camp of eight rooms, the game's words for some of them.
@@ -54,7 +54,7 @@ DEV_PLACES := [?]Place_Name {
 camp :: proc(t: ^testing.T, w: ^World) {
 	w.vocab = DEV_WORDS[:]
 	w.dev.places = DEV_PLACES[:]
-	for name in ([]string{"fuel_store", "office_step", "admin", "kitchen", "kitchen_yard", "tent_row_south", "pool_deck", "pool_gate"}) {
+	for name in ([]string{"wood_store", "front_step", "study", "dairy", "dairy_yard", "cottage_row_south", "pond_bank", "pond_gate"}) {
 		append(&w.scenes, room(t, strings.concatenate({"scene ", name, "\nwalk 0,0 400,0 400,300 0,300\n"}, context.temp_allocator)))
 	}
 }
@@ -126,22 +126,22 @@ a_place_is_found_by_any_name_for_it :: proc(t: ^testing.T) {
 	defer tidy(&w)
 	camp(t, &w)
 	// Exact: the room's own name, with spaces, any case.
-	testing.expect_value(t, place(&w, "fuel_store"), "fuel_store")
-	testing.expect_value(t, place(&w, "Fuel Store"), "fuel_store")
-	testing.expect_value(t, place(&w, "to the FUEL-STORE"), "fuel_store")
+	testing.expect_value(t, place(&w, "wood_store"), "wood_store")
+	testing.expect_value(t, place(&w, "Wood Store"), "wood_store")
+	testing.expect_value(t, place(&w, "to the WOOD-STORE"), "wood_store")
 	// The game's word, and the vocabulary's synonyms for it.
-	testing.expect_value(t, place(&w, "the gap"), "fuel_store")
-	testing.expect_value(t, place(&w, "overlap"), "fuel_store")
-	testing.expect_value(t, place(&w, "office step"), "office_step")
-	testing.expect_value(t, place(&w, "tent six"), "tent_row_south")
-	testing.expect_value(t, place(&w, "tent 6"), "tent_row_south")
+	testing.expect_value(t, place(&w, "the stile"), "wood_store")
+	testing.expect_value(t, place(&w, "the steps"), "wood_store")
+	testing.expect_value(t, place(&w, "front step"), "front_step")
+	testing.expect_value(t, place(&w, "cottage six"), "cottage_row_south")
+	testing.expect_value(t, place(&w, "cottage 6"), "cottage_row_south")
 	// A room's own name beats a word the game gives another room.
-	testing.expect_value(t, place(&w, "kitchen"), "kitchen")
-	testing.expect_value(t, place(&w, "admin"), "admin")
+	testing.expect_value(t, place(&w, "dairy"), "dairy")
+	testing.expect_value(t, place(&w, "study"), "study")
 	// The start of one name, if only one room starts that way.
-	testing.expect_value(t, place(&w, "fuel"), "fuel_store")
-	testing.expect_value(t, place(&w, "kitchen y"), "kitchen_yard")
-	testing.expect_value(t, place(&w, "tent row"), "tent_row_south")
+	testing.expect_value(t, place(&w, "wood"), "wood_store")
+	testing.expect_value(t, place(&w, "dairy y"), "dairy_yard")
+	testing.expect_value(t, place(&w, "cottage row"), "cottage_row_south")
 }
 
 @(test)
@@ -150,17 +150,17 @@ a_name_for_several_places_or_none_says_which :: proc(t: ^testing.T) {
 	defer tidy(&w)
 	camp(t, &w)
 	// A start several rooms share.
-	_, ok, why := match_place(&w, "pool")
+	_, ok, why := match_place(&w, "pond")
 	testing.expect(t, !ok)
-	testing.expectf(t, strings.contains(why, "pool_deck") && strings.contains(why, "pool_gate"), "%v", why)
+	testing.expectf(t, strings.contains(why, "pond_bank") && strings.contains(why, "pond_gate"), "%v", why)
 	// A word of the game's for two rooms.
-	_, ok, why = match_place(&w, "the office")
+	_, ok, why = match_place(&w, "the house")
 	testing.expect(t, !ok)
-	testing.expectf(t, strings.contains(why, "admin") && strings.contains(why, "office_step"), "%v", why)
+	testing.expectf(t, strings.contains(why, "study") && strings.contains(why, "front_step"), "%v", why)
 	// Nothing by that name: the nearest by spelling.
-	_, ok, why = match_place(&w, "fule store")
+	_, ok, why = match_place(&w, "wodo store")
 	testing.expect(t, !ok)
-	testing.expectf(t, strings.contains(why, "No place") && strings.contains(why, "fuel_store"), "%v", why)
+	testing.expectf(t, strings.contains(why, "No place") && strings.contains(why, "wood_store"), "%v", why)
 	_, ok, why = match_place(&w, "zebra crossing")
 	testing.expect(t, !ok)
 	testing.expectf(t, strings.contains(why, "No place called"), "%v", why)
@@ -175,7 +175,7 @@ off_the_commands_are_words_nobody_knows :: proc(t: ^testing.T) {
 	w := World{clock_start = 16 * 60, clock_step = 1}
 	defer tidy(&w)
 	camp(t, &w)
-	run_command(&w, "teleport admin")
+	run_command(&w, "teleport study")
 	testing.expect_value(t, message(&w), "I don't know the word \"teleport\".")
 	testing.expect_value(t, w.current, 0)
 	run_command(&w, "timetravel 20:00")
@@ -186,8 +186,8 @@ off_the_commands_are_words_nobody_knows :: proc(t: ^testing.T) {
 	testing.expect_value(t, clock_minute(&w), 16 * 60)
 
 	w.dev.on = true
-	run_command(&w, "teleport admin")
-	testing.expect_value(t, current_scene(&w).name, "admin")
+	run_command(&w, "teleport study")
+	testing.expect_value(t, current_scene(&w).name, "study")
 	run_command(&w, "TIME TRAVEL 8pm")
 	testing.expect_value(t, clock_minute(&w), 20 * 60)
 	// And the parser still has everything else.

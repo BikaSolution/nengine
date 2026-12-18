@@ -7,10 +7,10 @@ import "core:testing"
 @(private = "file")
 TALK :: `# a talk file
 ask margaret herself
-margaret: Sixty-six, and a widow.
+margaret: Seventy-one, and a widow.
 
 ask margaret husband
-margaret: Hugh.
+margaret: Tobias.
 ask margaret husband when=told_margaret_husband
 margaret: He arranged things.
 
@@ -47,7 +47,7 @@ topics_answer_in_order_and_tick_once :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(w.topics), 5)
 
 	testing.expect(t, answer(&w, "margaret", "husband"))
-	testing.expect_value(t, w.talk.lines[0].text, "Hugh.")
+	testing.expect_value(t, w.talk.lines[0].text, "Tobias.")
 	testing.expect(t, w.talk.lines[0].who == &margaret)
 	end_conversation(&w)
 	testing.expect(t, answer(&w, "margaret", "husband")) // again
@@ -188,7 +188,7 @@ absent_is_not_here_and_dead_is_gone :: proc(t: ^testing.T) {
 	testing.expect_value(t, show_thing(&w, "fairbank", "shoe"), Answer_Kind.Not_Here) // in another room
 	w.speakers[1].gone = true
 	testing.expect_value(t, show_thing(&w, "fairbank", "shoe"), Answer_Kind.Gone) // and now dead, wherever he is
-	testing.expect_value(t, show_thing(&w, "elena", "shoe"), Answer_Kind.Not_Here)
+	testing.expect_value(t, show_thing(&w, "agnes", "shoe"), Answer_Kind.Not_Here)
 }
 
 @(test)

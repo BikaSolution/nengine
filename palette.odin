@@ -422,6 +422,7 @@ parse_ramp :: proc(words: []string) -> (r: Ramp, ok: bool) {
 	if len(words) < 2 do return {}, false
 	r.name = strings.clone(words[0])
 	for w in words[1:] {
+		if strings.has_prefix(w, "#") do break // a comment: never a tone
 		if c, good := colour_from_hex(w); good do append(&r.steps, c)
 	}
 	if len(r.steps) == 0 {

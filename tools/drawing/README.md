@@ -17,15 +17,38 @@ run from anywhere.
 | --- | --- | --- | --- |
 | `figures/` | `human_proportions_guide.py` | Where an adult's joints, widths and depths fall on a standing figure of a given height, head count, sex and build, from measured body data (ANSUR II). Prints every row; draws a labelled guide mannequin **front and side** (upright: head balanced over the neck on one plumb line; chest, waist, seat and foot depths); for women the **bust** in profile and front by the approved rule (`--bust none/small/base/mid`); can write both views as a `.char` (parts `front`, `right`) or text grid to draw over. | `examples/human_proportions_f82.png` (woman, front and side), `..._m96_slim.png`, `..._m88_heavy.png` |
 | `figures/` | `face_proportions_guide.py` | A blank **mannequin head** for a portrait, front and profile, with no features: the construction lines (thirds, eye line, the five eye widths, pupils, nose base, mouth corners, ears from brow to nose base, profile depth, the neck joined into the shoulders) drawn over it in the PNG; the `.char`/`.txt` hold the blank head to draw over. `--third` sets the size (10-13 px for a 60x72 portrait). | `examples/face_proportions_t11.png` |
-| `review/` | `compare_sheet.py` | A labelled side-by-side sheet of figures or portraits at several scales on a chosen ground. Put new work beside the approved references and the file it replaces, at 1x and enlarged. | `examples/compare_sheet.png` |
+| `review/` | `compare_sheet.py` | A labelled side-by-side sheet of figures or portraits at several scales on a chosen ground. Put new work beside the approved references and the file it replaces, at 1x and enlarged. With `--palette`, through a room's palette, and so are the grounds that are slots. | `examples/compare_sheet.png`, `examples/compare_sheet_palette.png` (as stored, then through `example_night.palette`) |
 | `review/` | `lines_away.py` | Is a figure designed and lit, or only outlined? Prints symmetry and each colour's share and line share; draws each figure beside itself with its 1 px lines removed. | `examples/lines_away.png` (an outlined figure becomes a slab; a planed one keeps its light) |
 | `checks/` | `outline_spikes.py` | Lists and marks spikes, 1-row bumps, 1 px notches and stray specks on a mass's outline (hair above all). Lists only; judge each by eye. | `examples/outline_spikes.png` |
-| `checks/` | `outer_rim.py` | Gives a black mass a 1 px dark grey rim on its outer edge, inside boxes you name, so black clothes hold on a black room. | `examples/outer_rim.png` (before and after, on black) |
-| `lib/` | `charfile.py` | Reads and writes `.char` files and text grids, renders them to PNG; the bEGA palette and the usual grounds. | |
+| `checks/` | `outer_rim.py` | Gives a black mass a 1 px rim one neutral step lighter (dark grey, under the card's own sixteen) on its outer edge, inside boxes you name, so black clothes hold on a black room. With `--palette` the rim is the room's slot nearest that step; give `--palette` once for each room the figure is seen in, and it fails when the rim is not lighter in one. | `examples/outer_rim.png` (before and after, on black) |
+| `lib/` | `charfile.py` | Reads and writes `.char` and `.sprite` files (new ones with slot legends, `pal X 6`) and text grids, renders them to PNG; the sixteen slots, `.palette` files, the usual grounds. A grid spec is `file.char:part`, `file.sprite` or `file.sprite:N` (frame N), or a text grid; any other nengine file is refused. | `examples/compare_sheet_sprite.png` (a two-frame `.sprite`, written with `write_sprite`, frames 0 and 1) |
 | `lib/` | `headshape.py` | The mannequin head's landmark rows and outline, front and profile, for any head height (used by both figure guides). | |
 
 `examples/make_examples.py` rebuilds every example picture from neutral mannequins and doubles as a
 smoke test: run it after changing any script.
+
+## Palettes
+
+A picture stores **slots**, each held as one of the sixteen colours in `charfile.SLOTS`, and the screen's
+palette says what each slot shows (nengine's README, "Palettes"). So nothing here assumes the sixteen look
+as stored: every script takes `--palette <file.palette>` (a room's palette, from the game's
+`assets/palettes/`) and shows the slots through it. Without it the slots show as the card's own sixteen,
+which is how they are stored, so every picture above is unchanged.
+
+`--palette` takes a file's **path** (`--palette <game>/assets/palettes/dusk.palette`), where nart's
+`--seen` takes a palette's **name** or a room and a light. To find which palette a room shows in a light,
+`nart palette sheet <room>` prints each row's (a room is named by its `.scene` file).
+
+- `outer_rim.py` takes the rim as a step in value, not as dark grey: under a night palette where light
+  grey shows as dark grey, that is the slot it takes (`--check` prints which).
+- `compare_sheet.py` draws each figure through the palette, and the grounds that are slots on the screen
+  follow it: `yellow` (the speech box's) and `black` are the slots the palette's slot names call so
+  (`charfile.ground_slot`; under the card's names slots 14 and 0), and `slot:N` is slot N, 0-15.
+  `green`, `sand` and `grey` are judging grounds and stay fixed.
+- `lines_away.py` prints each colour as the palette shows it.
+- The figure guides render their grey mannequins through it.
+- `charfile.read_palette` reads a `.palette` as the engine does (every slot once, 0-63), and `write_char`
+  and `write_sprite` write slot legends. `read_sprite` reads slot and RGBA legends alike.
 
 ## Adding a script
 

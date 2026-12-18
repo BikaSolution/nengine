@@ -229,7 +229,7 @@ a_missing_cutscene_plays_nothing_and_goes_on :: proc(t: ^testing.T) {
 
 @(test)
 a_cast_line_without_a_place_keeps_none :: proc(t: ^testing.T) {
-	c, ok := parse_cutscene("cut x\ncast ada\ncast heir char=heir at=10,20 facing=left\n")
+	c, ok := parse_cutscene("cut x\ncast ada\ncast aunt char=aunt at=10,20 facing=left\n")
 	testing.expect(t, ok)
 	defer cutscene_destroy(&c)
 	testing.expect(t, c.people[0].keep_place && c.people[0].keep_facing)
@@ -372,10 +372,10 @@ a_line_cue_survives_being_written_and_read :: proc(t: ^testing.T) {
 @(private = "file")
 PACE :: `cut pace
 cast ada at=100,300 facing=right
-cast heir char=heir at=500,300 facing=left
+cast aunt char=aunt at=500,300 facing=left
 0.0 ada walk_to 1900,300
 0.5 narrate First.
-4.0 heir face back
+4.0 aunt face back
 5.0 sound bell
 5.5 line NO.SUCH.NODE 1
 6.0 narrate Second.
@@ -448,8 +448,8 @@ enter_steps_through_a_line_range :: proc(t: ^testing.T) {
 	testing.expect(t, abs(w.cut.t - 20) < 0.01)
 }
 
-// A cut that starts by itself while she walks (a beat on the mid deck as she
-// heads for the starboard rail) gives her walk back when it ends, if it left
+// A cut that starts by itself while she walks (a beat on the deck as she
+// heads for the stern rail) gives her walk back when it ends, if it left
 // her where she stood; one that moved her does not.
 @(test)
 a_cutscene_gives_back_the_walk_it_interrupted :: proc(t: ^testing.T) {

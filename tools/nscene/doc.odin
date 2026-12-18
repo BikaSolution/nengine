@@ -11,7 +11,7 @@ import "core:strings"
 // and a parse keeps what the game needs, not what the file says: comments go,
 // the order goes (every `text` moves under its object, every trigger to the
 // bottom), and a field the writer does not know goes too. The rooms in this
-// game are as much notes as numbers — admin.scene has sixty-five lines of
+// game are as much notes as numbers — study.scene has sixty-five lines of
 // comment saying why each thing is where it is — and an editor that threw
 // them away on the first save would be an editor nobody could use.
 //
@@ -410,7 +410,7 @@ words_before_text :: proc(key: string, head: []string) -> int {
 	case "text", "scenery", "shut": return 1
 	case "on":                      return 2
 	case "step":
-		// `step elena say Hello.` is the one step with words of its own.
+		// `step agnes say Hello.` is the one step with words of its own.
 		if len(head) >= 2 && head[1] == "say" do return 2
 		return -1 if len(head) >= 2 else 99
 	}

@@ -12,16 +12,16 @@ import "core:strings"
 // exactly like a lamp does, because it *is* an object — one that happens to
 // carry character art and a routine.
 //
-//     obj elena pos=300,470 char=elena speed=120 when=act2
-//     text elena She is wiping down the bar, again.
-//     on elena look      She looks up, and keeps wiping.
-//     on elena talk to   "Evening, miss. You'll want the far tent."
-//     routine elena loop
-//     step elena walk_to 520,470
-//     step elena play cleaning 4     # round and round for four seconds
-//     step elena play wave once      # once through, from its first frame (or 3x)
-//     step elena walk_to 300,470
-//     step elena wait 2
+//     obj agnes pos=300,470 char=agnes speed=120 when=act2
+//     text agnes She is wiping down the bar, again.
+//     on agnes look      She looks up, and keeps wiping.
+//     on agnes talk to   "Evening, miss. You'll want the far tent."
+//     routine agnes loop
+//     step agnes walk_to 520,470
+//     step agnes play cleaning 4     # round and round for four seconds
+//     step agnes play wave once      # once through, from its first frame (or 3x)
+//     step agnes walk_to 300,470
+//     step agnes wait 2
 //
 // A routine is a list of steps run in order and, if it loops, started again
 // at the end. Each step finishes in its own time — a walk when the walking is
@@ -202,7 +202,7 @@ begin_step :: proc(w: ^World, o: ^Object, scene: ^Scene) {
 
 // --- Reading a step out of a scene file ---
 
-// `step elena walk_to 520,470`, `step elena play cleaning 4`, and so on. The
+// `step agnes walk_to 520,470`, `step agnes play cleaning 4`, and so on. The
 // object's name is the first word so that steps can be written anywhere in
 // the file, next to the person they belong to.
 @(private)

@@ -1,0 +1,19 @@
+# nengine palette
+# a night for the examples: the greys stepped down, white to grey
+palette example_night
+slot 0 0
+slot 1 1
+slot 2 2
+slot 3 3
+slot 4 4
+slot 5 5
+slot 6 20
+slot 7 56
+slot 8 8
+slot 9 57
+slot 10 58
+slot 11 59
+slot 12 60
+slot 13 61
+slot 14 62
+slot 15 7

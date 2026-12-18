@@ -38,9 +38,9 @@ room :: proc(t: ^testing.T, text: string) -> Scene {
 an_exit_goes_to_a_room_by_its_name :: proc(t: ^testing.T) {
 	w: World
 	defer tidy(&w)
-	append(&w.scenes, room(t, "scene fire_pit\nwalk 0,0 10,0 10,10\nexit office area=0,0,5,5 to=admin arrive=1,1\n"))
-	append(&w.scenes, room(t, "scene pool_deck\nwalk 0,0 10,0 10,10\n"))
-	append(&w.scenes, room(t, "scene admin\nwalk 0,0 10,0 10,10\nexit back area=0,0,5,5 to=fire_pit arrive=1,1\n"))
+	append(&w.scenes, room(t, "scene fireside\nwalk 0,0 10,0 10,10\nexit study area=0,0,5,5 to=study arrive=1,1\n"))
+	append(&w.scenes, room(t, "scene pond_bank\nwalk 0,0 10,0 10,10\n"))
+	append(&w.scenes, room(t, "scene study\nwalk 0,0 10,0 10,10\nexit back area=0,0,5,5 to=fireside arrive=1,1\n"))
 
 	_, ok := resolve_exits(&w)
 	testing.expect(t, ok)
@@ -48,18 +48,18 @@ an_exit_goes_to_a_room_by_its_name :: proc(t: ^testing.T) {
 	testing.expect_value(t, w.scenes[2].exits[0].to, 0)
 }
 
-// The bug this replaced: `to=admin` parsed as 0 and dropped the player in the
+// The bug this replaced: `to=study` parsed as 0 and dropped the player in the
 // first room, without a word. A room nobody loaded is now an error that says
 // which exit and which name.
 @(test)
 an_exit_to_a_room_nobody_loaded_is_an_error_not_a_wrong_room :: proc(t: ^testing.T) {
 	w: World
 	defer tidy(&w)
-	append(&w.scenes, room(t, "scene fire_pit\nwalk 0,0 10,0 10,10\nexit office area=0,0,5,5 to=admni arrive=1,1\n"))
+	append(&w.scenes, room(t, "scene fireside\nwalk 0,0 10,0 10,10\nexit study area=0,0,5,5 to=stduy arrive=1,1\n"))
 
 	problem, ok := resolve_exits(&w)
 	testing.expect(t, !ok)
-	testing.expect_value(t, problem, "fire_pit: exit office goes to admni, and there is no room called that")
+	testing.expect_value(t, problem, "fireside: exit study goes to stduy, and there is no room called that")
 }
 
 @(test)
@@ -74,16 +74,16 @@ a_numbered_exit_still_works :: proc(t: ^testing.T) {
 }
 
 // The room editor saves scene files. It must write a name back as a name, or
-// opening a room and pressing save would quietly turn `to=admin` into `to=2`.
+// opening a room and pressing save would quietly turn `to=study` into `to=2`.
 @(test)
 an_exit_by_name_survives_the_room_editor_saving_it :: proc(t: ^testing.T) {
-	s := room(t, "scene fire_pit\nwalk 0,0 10,0 10,10\nexit office area=0,0,5,5 to=admin arrive=1,1\n")
+	s := room(t, "scene fireside\nwalk 0,0 10,0 10,10\nexit study area=0,0,5,5 to=study arrive=1,1\n")
 	defer free_scene_strings(&s)
 	defer delete(s.exits)
 	defer delete(s.walk_area)
 	defer delete(s.scenery)
 	text := scene_text(&s)
-	testing.expect(t, contains(text, "to=admin"), text)
+	testing.expect(t, contains(text, "to=study"), text)
 }
 
 @(private = "file")
@@ -239,10 +239,10 @@ an_overlay_is_open_until_it_is_closed :: proc(t: ^testing.T) {
 the_harness_can_set_up_a_test_without_the_beats_that_would :: proc(t: ^testing.T) {
 	w := World{clock_start = 19 * 60 + 30, clock_step = 4}
 	defer tidy(&w)
-	append(&w.scenes, room(t, "scene fire_pit\nwalk 0,0 100,0 100,100 0,100\n"))
-	append(&w.scenes, room(t, "scene admin\nwalk 200,200 300,200 300,300 200,300\n"))
+	append(&w.scenes, room(t, "scene fireside\nwalk 0,0 100,0 100,100 0,100\n"))
+	append(&w.scenes, room(t, "scene study\nwalk 200,200 300,200 300,300 200,300\n"))
 
-	run_script(&w, "!flag act3; !flag !act2; !tick 5; !dress tent 3; !note things shoe One shoe.; !room admin")
+	run_script(&w, "!flag act3; !flag !act2; !tick 5; !dress tent 3; !note things shoe One shoe.; !room study")
 	testing.expect(t, flag(&w, "act3"))
 	testing.expect(t, !flag(&w, "act2"))
 	testing.expect_value(t, w.clock_ticks, 5)

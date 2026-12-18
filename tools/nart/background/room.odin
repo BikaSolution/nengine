@@ -48,7 +48,7 @@ room_find :: proc(r: ^Room, backdrop: string) {
 	room_close(r)
 	want := ui.base_name(backdrop)
 	// A backdrop in another light (light.odin) belongs to the same room:
-	// banda.night is the banda's.
+	// porch.night is the porch's.
 	for suffix in ne.LIGHT_SUFFIX do if suffix != "" && strings.has_suffix(want, suffix) do want = want[:len(want) - len(suffix)]
 	dir := ui.parent_dir(ui.abs_path(backdrop, context.temp_allocator))
 

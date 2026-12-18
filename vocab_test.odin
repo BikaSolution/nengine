@@ -200,18 +200,18 @@ accuse_takes_a_name_and_what_backs_it_up :: proc(t: ^testing.T) {
 }
 
 // A game's own words go first, so a game with a physical book in it can take
-// the word back — which this one does, because Fairbank's field book is a
+// the word back — which this one does, because Fairbank's account book is a
 // thing you can pick up and the player will type "book" meaning that.
 @(test)
 a_game_can_take_the_word_notebook_back_for_a_thing :: proc(t: ^testing.T) {
-	GAME := [?]Word{{.Noun, "field book", "book, notebook, fieldbook"}}
+	GAME := [?]Word{{.Noun, "account book", "book, notebook, accountbook"}}
 	v := vocab_join(GAME[:])
 	defer delete(v)
 
 	cmd, err, _ := parse("look at notebook", v)
 	testing.expect(t, err == .None)
 	testing.expect_value(t, cmd.verb, "look")
-	testing.expect_value(t, cmd.noun, "field book")
+	testing.expect_value(t, cmd.noun, "account book")
 }
 
 // A game's phrase can be longer than three words, and the longest one wins.

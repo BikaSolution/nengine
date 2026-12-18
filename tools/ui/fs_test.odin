@@ -37,11 +37,11 @@ ext_and_file_split_the_last_part :: proc(t: ^testing.T) {
 
 @(test)
 under_shortens_only_what_is_inside :: proc(t: ^testing.T) {
-	testing.expect_value(t, under("/home/p", "/home/p/assets/x.sprite"), "assets/x.sprite")
-	testing.expect_value(t, under("/home/p", "/home/p"), "")
+	testing.expect_value(t, under("~/p", "~/p/assets/x.sprite"), "assets/x.sprite")
+	testing.expect_value(t, under("~/p", "~/p"), "")
 	// Outside the root it must come back whole, or the breadcrumbs claim a
 	// folder belongs to a project it has nothing to do with.
-	testing.expect_value(t, under("/home/p", "/tmp/x.sprite"), "/tmp/x.sprite")
+	testing.expect_value(t, under("~/p", "/tmp/x.sprite"), "/tmp/x.sprite")
 	testing.expect_value(t, under("", "/tmp/x.sprite"), "/tmp/x.sprite")
 }
 
@@ -199,7 +199,7 @@ inside_means_inside_not_merely_a_prefix :: proc(t: ^testing.T) {
 
 @(test)
 the_scope_is_the_game_you_are_in :: proc(t: ^testing.T) {
-	testing.expect_value(t, places_scope("/r", "/r/game_v2/assets/scenes/admin"), "/r/game_v2")
+	testing.expect_value(t, places_scope("/r", "/r/game_v2/assets/scenes/study"), "/r/game_v2")
 	testing.expect_value(t, places_scope("/r", "/r/game_v2"), "/r/game_v2")
 	testing.expect_value(t, places_scope("/r", "/r"), "/r")
 	// Outside the checkout it is wherever you are.

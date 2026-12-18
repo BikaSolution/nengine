@@ -143,7 +143,7 @@ the_autosave_keeps_the_step_before :: proc(t: ^testing.T) {
 
 	// A third autosave pushes the middle one down and drops the oldest.
 	w.player.pos = {300, 300}
-	testing.expect(t, autosave(&w, "the fuel store"))
+	testing.expect(t, autosave(&w, "the wood store"))
 	testing.expect(t, load_game(&w, AUTOSAVE))
 	testing.expect_value(t, w.player.pos.x, f32(300))
 	testing.expect(t, load_game(&w, AUTOSAVE_PREVIOUS))

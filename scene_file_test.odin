@@ -29,7 +29,7 @@ tidy_rooms :: proc(w: ^World) {
 }
 
 @(private = "file")
-ROW :: `scene tent_row
+ROW :: `scene backyard
 walk 0,0 640,0 640,480 0,480
 peep window pos=200,260 into=kitchen kind=window blind=night walk_to=200,300 reach=box:80,60 frame=window_frame
 text window The kitchen window, propped open for the heat.
@@ -82,7 +82,7 @@ an_unknown_far_room_is_an_error :: proc(t: ^testing.T) {
 	defer tidy_rooms(&w)
 	problem, ok := resolve_exits(&w)
 	testing.expect(t, !ok)
-	testing.expect_value(t, problem, "tent_row: peep window looks into kitchen, and there is no room called that")
+	testing.expect_value(t, problem, "backyard: peep window looks into kitchen, and there is no room called that")
 }
 
 @(private = "file")

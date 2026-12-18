@@ -12,7 +12,7 @@ import "core:strings"
 //     ne.set_flag(w, "act3", true)
 //
 //     obj shoe pos=210,180 when=act3
-//     obj elena char=elena when=act2
+//     obj agnes char=agnes when=act2
 //     desc when=act4 Cold.
 //
 // A condition is a comma-separated list of flag names, all of which must be

@@ -39,9 +39,10 @@ open :: proc(e: ^Editor, path: string, w: i32 = 16, h: i32 = 16) -> bool {
 	if data, ok := ne.load_sprite_data(path); ok {
 		e.data = data
 	} else {
-		e.data = ne.sprite_data_new(px.asset_base(path), w, h, 1)
+		e.data = px.new_data(px.asset_base(path), w, h, 1) // bEGA, in slots, as `sprite new` makes it
 		e.dirty = true
 	}
+	px.canvas_seen_open(&e.canvas, path, e.data.own_palette)
 	e.loaded = true
 	e.preview.stale = true
 	return true
@@ -67,6 +68,8 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 	case .Discard: return false
 	case .None:
 	}
+	// What the picture is seen through, asked for: it takes the window.
+	if px.seen_step(&e.canvas.seen, status) do return true
 	screen := [2]f32{f32(rl.GetScreenWidth()), f32(rl.GetScreenHeight())}
 	body_h := screen.y - 40 - ui.footer_h(KEYS) // the header above, and the keys below
 	side_x := ui.split_right("nart.side", px.SIDE_W, screen.x, 40, body_h, 150, max(screen.x - 220, 150))
@@ -112,12 +115,14 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 		}
 		if ui.key_pressed(.G) do e.canvas.grid = !e.canvas.grid
 		px.canvas_brush_keys(&e.canvas, &e.data, status)
+		px.canvas_seen_keys(&e.canvas, status)
 		if ui.key_pressed(.LEFT_BRACKET) do e.frame = (e.frame + e.data.frames - 1) % e.data.frames
 		if ui.key_pressed(.RIGHT_BRACKET) do e.frame = (e.frame + 1) % e.data.frames
 		if ui.key_pressed(.N) {
 			sprite_mark(e)
 			if ui.shift_down() {
 				if px.canvas_remove_frame(&e.data, e.frame) {
+					ne.notes_frame_removed(&e.data.notes, "frame ", int(e.frame))
 					e.frame = min(e.frame, e.data.frames - 1)
 					e.dirty, e.preview.stale, e.canvas.stale = true, true, true
 					ui.say(status, "%v frames left", e.data.frames)
@@ -143,9 +148,12 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 
 	ui.panel({0, 0, screen.x, 40})
 	leaving := ui.back_button() && ui.leave_request(e.dirty, ui.file_of(e.path))
-	ui.label(ui.BACK_W, 11, fmt.tprintf("%v  %vx%v  frame %v/%v%v", e.data.name, e.data.w, e.data.h,
-		e.frame + 1, e.data.frames, "  *" if e.dirty else ""))
-	ui.label(ui.BACK_W, 26, px.canvas_mode_line(&e.data), ui.DIM, ui.SMALL)
+	title := fmt.tprintf("%v  %vx%v  frame %v/%v%v", e.data.name, e.data.w, e.data.h,
+		e.frame + 1, e.data.frames, "  *" if e.dirty else "")
+	mode_line := px.canvas_mode_line(&e.data)
+	ui.label(ui.BACK_W, 11, title)
+	ui.label(ui.BACK_W, 26, mode_line, ui.DIM, ui.SMALL)
+	px.canvas_seen_bar(&e.canvas, side_x, f32(ui.BACK_W + max(ui.measure(title), ui.measure(mode_line, ui.SMALL))))
 
 	ui.panel(side)
 	x := side.x + 10
@@ -176,7 +184,7 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 
 	y += 34
 	ui.label(i32(x), i32(y), "as the game sees it", ui.DIM, ui.SMALL)
-	px.preview_draw(&e.preview, &e.data, {x, y + 18}, 2, w)
+	px.preview_draw(&e.preview, &e.data, px.seen_palette(&e.canvas.seen), {x, y + 18}, 2, w)
 
 	ui.splits_draw()
 	ui.footer(status, KEYS)
@@ -263,4 +271,4 @@ write_blank :: proc(path, name: string, w, h, frames: i32, mode := px.DEFAULT_MO
 
 // The footer: this editor's keys, then the brush's, which every painting
 // editor shares (px.BRUSH_KEYS).
-KEYS :: "LMB paint  RMB erase  shift-drag select  ^C ^V ^X  ^Z undo  [ ] frame  N +frame  G grid  ^S save  Esc ^B files  " + px.BRUSH_KEYS
+KEYS :: "LMB paint  RMB erase  shift-drag select  ^C ^V ^X  ^Z undo  [ ] frame  N +frame  G grid  ^S save  Esc ^B files  " + px.BRUSH_KEYS + "  " + px.SEEN_KEYS

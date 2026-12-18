@@ -292,6 +292,13 @@ Sprite_Data :: struct {
 	// close-up, a cut's shot, an announcement, a logo) is shown in
 	// (screen_palette.odin). "": the screen's own rule.
 	own_palette: string,
+	// The legends are written as slots (`pal X 6`) rather than as RGBA: a
+	// picture made or converted since palettes (nart convert). Set when any
+	// legend read was a slot; a colour that is not a slot is still written
+	// as RGBA, and so is transparent. See legend_text.
+	slot_legends: bool,
+	// The file's comments, kept for its next save: see picture_notes.odin.
+	notes:   [dynamic]Picture_Note,
 	pixels:  [dynamic]u8, // index into palette, frames * h rows of w
 	// How many ticks each frame shows for, at the speed it is played at. Empty,
 	// or shorter than `frames`, means one tick for every frame not listed.
@@ -311,6 +318,7 @@ sprite_data_destroy :: proc(d: ^Sprite_Data) {
 	delete(d.pixels)
 	delete(d.holds)
 	delete(d.name)
+	picture_notes_destroy(&d.notes)
 }
 
 // How many ticks frame `f` shows for. A frame nobody has set shows for one.
@@ -468,15 +476,28 @@ parse_sprite_data :: proc(text: string) -> (d: Sprite_Data, ok: bool) {
 	// pixels is not a line of keywords: "#" is a perfectly good palette
 	// character, and a row of solid colour would otherwise read as a comment
 	// and vanish. So comments and blank lines only count in the header,
-	// before the first `frame`; after that every line is pixels.
+	// before the first `frame`; after that every line is pixels, up to the
+	// frame's last row. They are kept for the next save (picture_notes.odin).
+	notes := notes_reader(&d.notes)
 	rest := text
+	first := true
 	for raw_line in strings.split_lines_iterator(&rest) {
 		raw := strings.trim_right_space(raw_line)
+		if first {
+			first = false
+			if raw == "# nengine sprite" do continue // the writer's own first line
+		}
 
 		// Inside a frame, every line is pixels — except the one that starts
 		// the next frame, which no row can be mistaken for, since a space is
-		// never a palette character.
+		// never a palette character. A line past the frame's last row is
+		// none of its pixels: a comment, kept.
 		if frame >= 0 && !strings.has_prefix(raw, "frame ") {
+			if row >= d.h {
+				notes_hold(&notes, raw_line)
+				row += 1
+				continue
+			}
 			for i := 0; i < len(raw) && i32(i) < d.w; i += 1 {
 				idx: u8 = 0
 				for p, pi in d.palette {
@@ -492,8 +513,13 @@ parse_sprite_data :: proc(text: string) -> (d: Sprite_Data, ok: bool) {
 		}
 
 		raw = strings.trim_space(raw)
-		if raw == "" || strings.has_prefix(raw, "#") do continue
-		l := parse_line(raw)
+		if raw == "" || strings.has_prefix(raw, "#") {
+			notes_hold(&notes, raw_line)
+			continue
+		}
+		is_pal := strings.has_prefix(raw, "pal ") || strings.has_prefix(raw, "pal\t")
+		l := parse_line(raw if is_pal else line_body(raw, line_keep(raw)))
+		notes_attach(&notes, sprite_line_anchor(l), legend_comment(raw) if is_pal else line_comment(raw, line_keep(raw)))
 		switch l.key {
 		case "sprite":
 			if len(l.words) > 0 do d.name = strings.clone(l.words[0])
@@ -538,6 +564,7 @@ parse_sprite_data :: proc(text: string) -> (d: Sprite_Data, ok: bool) {
 				return {}, false
 			}
 			append(&d.palette, Palette_Entry{l.words[0][0], colour})
+			if legend_is_slot(l.words) do d.slot_legends = true
 		case "frame":
 			if len(d.pixels) == 0 do resize(&d.pixels, int(d.w * d.h * d.frames))
 			n := 0
@@ -548,8 +575,19 @@ parse_sprite_data :: proc(text: string) -> (d: Sprite_Data, ok: bool) {
 			if hold := field_int(l, "hold", 1); hold != 1 do sprite_data_set_hold(&d, frame, i32(hold))
 		}
 	}
+	notes_finish(&notes)
 	if len(d.palette) == 0 do append(&d.palette, Palette_Entry{'.', {0, 0, 0, 0}})
 	return d, d.w > 0 && d.h > 0
+}
+
+// The anchor a sprite's header line keeps its comments by: its keyword, and
+// for a ramp, a legend or a frame, which one.
+sprite_line_anchor :: proc(l: Line) -> string {
+	switch l.key {
+	case "ramp", "pal", "frame":
+		if len(l.words) > 0 do return fmt.tprintf("%v %v", l.key, l.words[0])
+	}
+	return l.key
 }
 
 save_sprite_data :: proc(d: ^Sprite_Data, path: string) -> bool {
@@ -558,20 +596,40 @@ save_sprite_data :: proc(d: ^Sprite_Data, path: string) -> bool {
 
 sprite_data_text :: proc(d: ^Sprite_Data, allocator := context.temp_allocator) -> string {
 	b := strings.builder_make(allocator)
-	fmt.sbprintf(&b, "# nengine sprite\nsprite %v\nsize %v %v\nframes %v\n", d.name, d.w, d.h, d.frames)
-	if d.fps > 0 do fmt.sbprintf(&b, "fps %v\n", d.fps)
-	fmt.sbprintf(&b, "mode %v\n", palette_mode_name(d.mode))
-	if d.own_palette != "" do fmt.sbprintf(&b, "palette %v\n", d.own_palette)
-	write_ramps(&b, d.ramps[:])
+	w := notes_writer(d.notes[:])
+	strings.write_string(&b, "# nengine sprite\n")
+	after := notes_above(&w, &b, "sprite")
+	fmt.sbprintf(&b, "sprite %v", d.name)
+	line_end(&b, after)
+	after = notes_above(&w, &b, "size")
+	fmt.sbprintf(&b, "size %v %v", d.w, d.h)
+	line_end(&b, after)
+	after = notes_above(&w, &b, "frames")
+	fmt.sbprintf(&b, "frames %v", d.frames)
+	line_end(&b, after)
+	if d.fps > 0 {
+		after = notes_above(&w, &b, "fps")
+		fmt.sbprintf(&b, "fps %v", d.fps)
+		line_end(&b, after)
+	}
+	after = notes_above(&w, &b, "mode")
+	fmt.sbprintf(&b, "mode %v", palette_mode_name(d.mode))
+	line_end(&b, after)
+	if d.own_palette != "" {
+		after = notes_above(&w, &b, "palette")
+		fmt.sbprintf(&b, "palette %v", d.own_palette)
+		line_end(&b, after)
+	}
+	ramps_text(&b, d.ramps[:], &w)
 	for p in d.palette {
-		fmt.sbprintf(&b, "pal %c %v,%v,%v,%v\n", rune(p.ch), p.color.r, p.color.g, p.color.b, p.color.a)
+		after = notes_above(&w, &b, fmt.tprintf("pal %c", rune(p.ch)))
+		legend_text(&b, p, d.slot_legends, after)
 	}
 	for f in 0 ..< d.frames {
-		if hold := sprite_data_hold(d, i32(f)); hold != 1 {
-			fmt.sbprintf(&b, "frame %v hold=%v\n", f, hold)
-		} else {
-			fmt.sbprintf(&b, "frame %v\n", f)
-		}
+		after = notes_above(&w, &b, fmt.tprintf("frame %v", f))
+		fmt.sbprintf(&b, "frame %v", f)
+		if hold := sprite_data_hold(d, i32(f)); hold != 1 do fmt.sbprintf(&b, " hold=%v", hold)
+		line_end(&b, after)
 		for y in 0 ..< d.h {
 			for x in 0 ..< d.w {
 				idx := sprite_data_at(d, f, x, y)^
@@ -581,7 +639,19 @@ sprite_data_text :: proc(d: ^Sprite_Data, allocator := context.temp_allocator) -
 			strings.write_byte(&b, '\n')
 		}
 	}
+	notes_rest(&w, &b)
 	return strings.to_string(b)
+}
+
+// A picture's ramps, each under the comments that stood above it.
+ramps_text :: proc(b: ^strings.Builder, ramps: []Ramp, w: ^Notes_Writer) {
+	for r in ramps {
+		if len(r.steps) == 0 do continue
+		after := notes_above(w, b, fmt.tprintf("ramp %v", r.name))
+		fmt.sbprintf(b, "ramp %v", r.name)
+		for c in r.steps do fmt.sbprintf(b, " %v", colour_to_hex(c))
+		line_end(b, after)
+	}
 }
 
 // Turns the pixel data into a sprite sheet on the GPU, frames left to right,
@@ -742,4 +812,28 @@ palette_colour :: proc(words: []string) -> (rl.Color, bool) {
 	if !ok || n < 0 || n >= CANVAS_SLOTS do return {}, false
 	if len(rest) > 1 && !strings.has_prefix(rest[1], "#") do return {}, false
 	return slot_key(n), true
+}
+
+// Whether a legend's words (as palette_colour takes them) name a slot by its
+// number rather than an RGBA colour. Says nothing about whether it reads.
+legend_is_slot :: proc(words: []string) -> bool {
+	if len(words) < 2 do return false
+	rest := words[1:]
+	if rest[0] == "#" do rest = rest[1:]
+	return len(rest) > 0 && !strings.contains_rune(rest[0], ',')
+}
+
+// One `pal` line, with `after` (a comment, or "") at its end. With `slots`,
+// a colour that is a slot, opaque, is written as its number (`pal X 6`);
+// anything else, transparent and translucent included, as RGBA.
+legend_text :: proc(b: ^strings.Builder, p: Palette_Entry, slots: bool, after := "") {
+	if slots && p.color.a == 255 {
+		if s, is_slot := palette_slot(p.color); is_slot {
+			fmt.sbprintf(b, "pal %c %v", rune(p.ch), s)
+			line_end(b, after)
+			return
+		}
+	}
+	fmt.sbprintf(b, "pal %c %v,%v,%v,%v", rune(p.ch), p.color.r, p.color.g, p.color.b, p.color.a)
+	line_end(b, after)
 }

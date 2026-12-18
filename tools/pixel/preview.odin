@@ -24,7 +24,7 @@ preview_destroy :: proc(p: ^Preview) {
 
 // `fit` caps the width it may take up, so a 320-wide backdrop shrinks to
 // fit a panel instead of running off the side of it.
-preview_draw :: proc(p: ^Preview, d: ^ne.Sprite_Data, at: [2]f32, scale: f32 = 1, fit: f32 = 0) {
+preview_draw :: proc(p: ^Preview, d: ^ne.Sprite_Data, shown: ne.Palette, at: [2]f32, scale: f32 = 1, fit: f32 = 0) {
 	if p.stale {
 		if p.texture.id != 0 do rl.UnloadTexture(p.texture)
 		sheet := ne.sprite_data_to_sprite(d, 1)
@@ -32,9 +32,12 @@ preview_draw :: proc(p: ^Preview, d: ^ne.Sprite_Data, at: [2]f32, scale: f32 = 1
 		p.stale = false
 	}
 	if p.texture.id == 0 do return
-	shown := scale
-	if fit > 0 do shown = min(scale, fit / f32(p.texture.width))
-	rl.DrawTextureEx(p.texture, at, 0, shown, rl.WHITE)
+	size := scale
+	if fit > 0 do size = min(scale, fit / f32(p.texture.width))
+	// Through the palette the picture is seen in, as the screen shows it.
+	ne.screen_pass_begin(shown)
+	rl.DrawTextureEx(p.texture, at, 0, size, rl.WHITE)
+	ne.screen_pass_end()
 }
 
 // "assets/sprites/lamp.sprite" -> "lamp"
@@ -47,7 +50,7 @@ asset_base :: proc(path: string) -> string {
 
 
 // Drawing one frame of the sheet, rather than all of them side by side.
-preview_frame :: proc(p: ^Preview, d: ^ne.Sprite_Data, frame: i32, at: [2]f32, scale: f32) {
+preview_frame :: proc(p: ^Preview, d: ^ne.Sprite_Data, shown: ne.Palette, frame: i32, at: [2]f32, scale: f32) {
 	if p.stale {
 		if p.texture.id != 0 do rl.UnloadTexture(p.texture)
 		sheet := ne.sprite_data_to_sprite(d, 1)
@@ -56,5 +59,7 @@ preview_frame :: proc(p: ^Preview, d: ^ne.Sprite_Data, frame: i32, at: [2]f32, s
 	}
 	if p.texture.id == 0 do return
 	src := rl.Rectangle{f32(frame * d.w), 0, f32(d.w), f32(d.h)}
+	ne.screen_pass_begin(shown)
 	rl.DrawTexturePro(p.texture, src, {at.x, at.y, f32(d.w) * scale, f32(d.h) * scale}, 0, 0, rl.WHITE)
+	ne.screen_pass_end()
 }

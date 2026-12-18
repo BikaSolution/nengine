@@ -11,8 +11,8 @@ import "core:testing"
 
 @(private = "file")
 AWARDS := [?]Award {
-	{"field_book", "Fairbank's field book", 10, 0, 0, ""},
-	{"photograph", "The 1948 photograph", 15, 0, 0, ""},
+	{"logbook", "Fairbank's logbook", 10, 0, 0, ""},
+	{"photograph", "The old photograph", 15, 0, 0, ""},
 	{"boiler_log", "The boiler was lit at 23:40", 20, 23 * 60, 25 * 60, ""},
 }
 
@@ -39,7 +39,7 @@ saving_world :: proc(name: string) -> World {
 		awards    = AWARDS[:],
 		save_name = strings.clone(dir, context.temp_allocator),
 	}
-	append(&w.scenes, Scene{name = "pool_deck"})
+	append(&w.scenes, Scene{name = "pond_bank"})
 	return w
 }
 
@@ -68,11 +68,11 @@ finding_a_clue_scores_it_once_and_only_once :: proc(t: ^testing.T) {
 	w := scored_world()
 	defer tidy(&w)
 
-	testing.expect(t, award(&w, "field_book"), "the first time counts")
+	testing.expect(t, award(&w, "logbook"), "the first time counts")
 	testing.expect_value(t, score(&w), 10)
 
-	testing.expect(t, !award(&w, "field_book"), "and the second time does not")
-	testing.expect(t, !award(&w, "field_book"))
+	testing.expect(t, !award(&w, "logbook"), "and the second time does not")
+	testing.expect(t, !award(&w, "logbook"))
 	testing.expect_value(t, score(&w), 10)
 
 	testing.expect(t, award(&w, "photograph"))
@@ -85,12 +85,12 @@ a_clue_changes_the_world_as_well_as_the_score :: proc(t: ^testing.T) {
 	defer tidy(&w)
 
 	// One call, one fact: the score goes up and a flag of the same name comes
-	// on, so a room can say `when=field_book` without the game saying it
+	// on, so a room can say `when=logbook` without the game saying it
 	// twice and getting them out of step.
-	testing.expect(t, !flag(&w, "field_book"))
-	award(&w, "field_book")
-	testing.expect(t, flag(&w, "field_book"))
-	testing.expect(t, condition_met(&w, "field_book"))
+	testing.expect(t, !flag(&w, "logbook"))
+	award(&w, "logbook")
+	testing.expect(t, flag(&w, "logbook"))
+	testing.expect(t, condition_met(&w, "logbook"))
 }
 
 @(test)
@@ -136,11 +136,11 @@ the_ending_can_list_what_was_found_and_what_was_missed :: proc(t: ^testing.T) {
 	testing.expect_value(t, found[0].name, "boiler_log")
 	testing.expect_value(t, found[0].at, f32(100))
 	testing.expect_value(t, found[1].name, "photograph")
-	testing.expect_value(t, found[1].text, "The 1948 photograph")
+	testing.expect_value(t, found[1].text, "The old photograph")
 
 	missed := awards_missed(&w)
 	testing.expect_value(t, len(missed), 1)
-	testing.expect_value(t, missed[0].name, "field_book")
+	testing.expect_value(t, missed[0].name, "logbook")
 	testing.expect_value(t, missed[0].points, 10)
 }
 
@@ -166,7 +166,7 @@ the_score_and_the_clock_come_back_with_a_save :: proc(t: ^testing.T) {
 	defer tidy_saving(&w)
 
 	w.time = 1800
-	award(&w, "field_book")
+	award(&w, "logbook")
 	w.time = 2400
 	award(&w, "photograph")
 	testing.expect_value(t, score(&w), 25)
@@ -181,20 +181,20 @@ the_score_and_the_clock_come_back_with_a_save :: proc(t: ^testing.T) {
 	testing.expect(t, load_game(&w, 1))
 	testing.expect_value(t, score(&w), 25)
 	testing.expect_value(t, playtime(&w), f32(2400))
-	testing.expect(t, has_award(&w, "field_book"))
+	testing.expect(t, has_award(&w, "logbook"))
 	testing.expect(t, has_award(&w, "photograph"))
 	testing.expect(t, !has_award(&w, "boiler_log"))
 
 	// And when each one happened, so the ending still reads in order.
 	found := awards_earned(&w)
 	testing.expect_value(t, len(found), 2)
-	testing.expect_value(t, found[0].name, "field_book")
+	testing.expect_value(t, found[0].name, "logbook")
 	testing.expect_value(t, found[0].at, f32(1800))
 	testing.expect_value(t, found[1].at, f32(2400))
 
 	// The flags an award sets come back too, so a room that changed when the
 	// clue was found is still changed.
-	testing.expect(t, flag(&w, "field_book"))
+	testing.expect(t, flag(&w, "logbook"))
 }
 
 @(test)
@@ -204,7 +204,7 @@ a_save_carries_its_score_for_a_menu_to_read :: proc(t: ^testing.T) {
 	defer tidy_saving(&w)
 
 	w.time = 2400
-	award(&w, "field_book")
+	award(&w, "logbook")
 	award(&w, "photograph")
 	testing.expect(t, save_game(&w, 2, "the pool"))
 

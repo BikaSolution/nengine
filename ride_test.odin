@@ -370,25 +370,25 @@ a_host_with_a_room_lives_only_there :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
-OVERHEAD := [?]Glance{{look = "above", room = "aerial", secs = 3, at = {512, 300}, line = "The camp, from above."}}
+OVERHEAD := [?]Glance{{look = "above", room = "sky", secs = 3, at = {512, 300}, line = "The farm, from above."}}
 
 @(private = "file")
-KITES := [?]Host{{name = "kite", attention = OVERHEAD[:]}}
+HAWKS := [?]Host{{name = "hawk", attention = OVERHEAD[:]}}
 
 @(test)
 a_host_in_a_room_with_no_floor_is_ridden :: proc(t: ^testing.T) {
 	w: World
 	defer destroy_world(&w)
-	w.vocab = vocab_join({{.Noun, "kite", ""}}, context.temp_allocator)
-	w.hosts = KITES[:]
+	w.vocab = vocab_join({{.Noun, "hawk", ""}}, context.temp_allocator)
+	w.hosts = HAWKS[:]
 	deck := Scene{name = "deck"}
-	append(&deck.objects, Object{name = "kite"})
-	append(&w.scenes, deck, Scene{name = "aerial"}) // no walk line at all
-	testing.expect_value(t, ride(&w, "kite"), Ride_Outcome.Started)
+	append(&deck.objects, Object{name = "hawk"})
+	append(&w.scenes, deck, Scene{name = "sky"}) // no walk line at all
+	testing.expect_value(t, ride(&w, "hawk"), Ride_Outcome.Started)
 	update_ride(&w, GOING_SECS)
 	testing.expect_value(t, ride_glance(&w).look, "above")
 	testing.expect_value(t, w.ride.cam_room, 1)
-	testing.expect_value(t, message(&w), "The camp, from above.")
+	testing.expect_value(t, message(&w), "The farm, from above.")
 }
 
 @(test)

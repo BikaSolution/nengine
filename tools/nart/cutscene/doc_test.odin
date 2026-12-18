@@ -92,7 +92,7 @@ every_cutscene_saves_back_exactly :: proc(t: ^testing.T) {
 @(private = "file")
 CUT :: `# nengine cutscene
 # The fence.
-cut the_fence scene=main_gate
+cut the_fence scene=farm_gate
 
 cast ada
 cast moore  char=moore  at=470,500 facing=left
@@ -124,7 +124,7 @@ lines_mean_what_the_engine_reads :: proc(t: ^testing.T) {
 	d := cut()
 	defer doc_destroy(&d)
 	testing.expect_value(t, d.name, "the_fence")
-	testing.expect_value(t, d.scene, "main_gate")
+	testing.expect_value(t, d.scene, "farm_gate")
 	testing.expect_value(t, len(d.people), 2)
 	testing.expect(t, d.people[0].m.keep_place && d.people[0].m.keep_facing)
 	testing.expect_value(t, d.people[1].m.character, "moore")
@@ -271,8 +271,8 @@ a_note_after_a_cue_is_kept :: proc(t: ^testing.T) {
 	}
 	set(&d, 2, proc(q: ^ne.Cue) {q.lines = {3, 5}})
 	testing.expect_value(t, d.lines[2], "12.50 line A2.GT.FENCE 3-5     the node's third line")
-	set(&d, 3, proc(q: ^ne.Cue) {q.tag = "elena"})
-	testing.expect_value(t, d.lines[3], "13.00 line A2.GT.FENCE 1-2 tag=elena   his telling")
+	set(&d, 3, proc(q: ^ne.Cue) {q.tag = "agnes"})
+	testing.expect_value(t, d.lines[3], "13.00 line A2.GT.FENCE 1-2 tag=agnes   his telling")
 	set(&d, 3, proc(q: ^ne.Cue) {q.tag = ""})
 	testing.expect_value(t, d.lines[3], "13.00 line A2.GT.FENCE 1-2   his telling")
 	set(&d, 4, proc(q: ^ne.Cue) {q.to = {320, 490}})

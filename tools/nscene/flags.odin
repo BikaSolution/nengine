@@ -7,8 +7,8 @@ import "core:slice"
 // cutscene editor).
 //
 // One room file covers five acts: the chest is shut in act two and open in
-// three, Elena is at the desk in the afternoon and gone at night, each of them
-// a line with a `when=`. Drawn all at once, a room like the office is five
+// three, Agnes is at the desk in the afternoon and gone at night, each of them
+// a line with a `when=`. Drawn all at once, a room like the study is five
 // people standing on one spot. So the room can be shown as a given set of
 // flags has it: a few flags turned on in the room's panel, and every object,
 // exit and trigger whose `when=` does not hold under them is dimmed — still

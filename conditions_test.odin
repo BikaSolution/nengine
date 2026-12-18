@@ -9,7 +9,7 @@ import "core:testing"
 // a doorway ends up different in three of them.
 
 @(private = "file")
-ROOM :: `scene pool_deck
+ROOM :: `scene pond_bank
 desc Warm, and lit from under the water.
 desc when=act3 Two of them. Nobody has touched anything.
 desc when=act4 Tape, and a great deal of dust.
@@ -268,10 +268,10 @@ all_of_it_survives_being_written_and_read :: proc(t: ^testing.T) {
 }
 
 // A room's sound follows the hour: the last `ambience` line whose condition
-// holds. The generator stopping is a flag, and the office goes quiet.
+// holds. The generator stopping is a flag, and the study goes quiet.
 @(test)
 the_ambience_follows_the_flags :: proc(t: ^testing.T) {
-	text := "scene office\nambience generator_hum\nambience when=generator_off room_quiet\nfootstep step_boards\nwalk 0,0 10,0 10,10\n"
+	text := "scene study\nambience generator_hum\nambience when=generator_off room_quiet\nfootstep step_boards\nwalk 0,0 10,0 10,10\n"
 	s, ok := parse_scene(text, nil)
 	testing.expect(t, ok)
 	w: World

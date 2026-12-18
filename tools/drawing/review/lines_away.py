@@ -35,7 +35,7 @@ def runs(g, x, y):
     return b - a + 1, u - t + 1
 
 
-def measure(g, pal, name):
+def measure(g, pal, name, palette=None):
     h, w = len(g), len(g[0])
     tot, thin = collections.Counter(), collections.Counter()
     for y in range(h):
@@ -55,7 +55,8 @@ def measure(g, pal, name):
             col += g[y][m - x] == g[y][x]
     print('%s: %d px; silhouette symmetry %.2f, colour symmetry %.2f' % (name, n, sil / n, col / n))
     for c, k in tot.most_common():
-        print('   %s %-14s %4.1f%% of the figure, %3.0f%% of it as 1 px line' % (c, pal.get(c), 100 * k / n, 100 * thin[c] / k))
+        col = charfile.shown(pal[c], palette) if c in pal else None
+        print('   %s %-14s %4.1f%% of the figure, %3.0f%% of it as 1 px line' % (c, col, 100 * k / n, 100 * thin[c] / k))
 
 
 def lines_removed(rows):
@@ -85,16 +86,18 @@ def main():
     ap.add_argument('specs', nargs='+')
     ap.add_argument('--png'), ap.add_argument('--ground', default='green'), ap.add_argument('--pal')
     ap.add_argument('--scale', type=float, default=3)
+    charfile.add_palette_arg(ap)
     a = ap.parse_args()
     tiles = []
+    palette = charfile.palette_numbers(a.palette)
     with tempfile.TemporaryDirectory() as d:
         for i, spec in enumerate(a.specs):
             g, pal = charfile.load(spec, a.pal)
-            measure(g, pal, spec)
+            measure(g, pal, spec, palette)
             if a.png:
                 for j, rows in enumerate((g, lines_removed(g))):
                     p = os.path.join(d, '%d_%d.png' % (i, j))
-                    charfile.render_png(rows, pal, p, a.ground, a.scale)
+                    charfile.render_png(rows, pal, p, a.ground, a.scale, palette)
                     tiles.append(p)
         if a.png:
             charfile.magick(['-background', '#222'] + tiles + ['-bordercolor', '#222', '-border', '4',

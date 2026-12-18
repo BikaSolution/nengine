@@ -154,14 +154,15 @@ ramp_cmd :: proc(args: []string) -> bool {
 	}
 
 	name := args[1]
-	if len(args) < 3 do return ui.fail("ramp: need the tones, darkest first, as hex")
+	if len(args) < 3 do return ui.fail("ramp: need the tones, darkest first, as slots or hex")
 
+	slots := pixel.game_palette_slots(pixel.game_assets(path))
 	fresh := ne.Ramp{name = strings.clone(name)}
 	for word in args[2:] {
-		col, good := ne.colour_from_hex(word)
+		col, good := colour_word(word, slots)
 		if !good {
 			ne.ramp_destroy(&fresh)
-			return ui.fail("ramp: %v is not a six-digit hex colour", word)
+			return ui.fail("ramp: %v is not a slot (0-%v) or a six-digit hex colour", word, slots - 1)
 		}
 		// A ramp is somewhere to pick colours from, so every tone in it has to
 		// be a colour this picture is allowed. Snapping here rather than
@@ -187,6 +188,19 @@ ramp_cmd :: proc(args: []string) -> bool {
 	return true
 }
 
+// A colour as a person types it: a slot's number (`6`, held as its key, as
+// the canvas holds it) or six-digit hex (`AA5500`). A picture in slots shows
+// `pal X 6` and no colour, so the number is the word a drawer has.
+@(private = "file")
+colour_word :: proc(word: string, slots: int) -> (c: rl.Color, ok: bool) {
+	if len(word) <= 2 {
+		n, read := strconv.parse_int(word, 10)
+		if !read || n < 0 || n >= min(slots, ne.CANVAS_SLOTS) do return {}, false
+		return ne.slot_key(n), true
+	}
+	return ne.colour_from_hex(word)
+}
+
 @(private = "file")
 save_either :: proc(path: string, is_char: bool, c: ^ne.Character, d: ^ne.Sprite_Data) -> bool {
 	return ne.save_character(c, path) if is_char else ne.save_sprite_data(d, path)
@@ -204,16 +218,20 @@ save_either :: proc(path: string, is_char: bool, c: ^ne.Character, d: ^ne.Sprite
 // Being a command rather than a gesture also means it can be read back, put in
 // a note, and done again the same way in six months.
 //
+// A colour is a slot's number or six-digit hex.
+//
 //   nart dither <file> <from> <with> <ratio> [pattern]
+//   nart dither logo.sprite 14 5 0.625 bayer8
 //   nart dither logo.sprite FFFF55 AA00AA 0.625 bayer8
 dither_cmd :: proc(args: []string) -> bool {
 	if len(args) < 4 do return ui.fail("dither: need a file, a colour, a colour to mix in, and a ratio")
 	path := args[0]
 
-	from, from_ok := ne.colour_from_hex(args[1])
-	if !from_ok do return ui.fail("dither: %v is not a six-digit hex colour", args[1])
-	with, with_ok := ne.colour_from_hex(args[2])
-	if !with_ok do return ui.fail("dither: %v is not a six-digit hex colour", args[2])
+	slots := pixel.game_palette_slots(pixel.game_assets(path))
+	from, from_ok := colour_word(args[1], slots)
+	if !from_ok do return ui.fail("dither: %v is not a slot (0-%v) or a six-digit hex colour", args[1], slots - 1)
+	with, with_ok := colour_word(args[2], slots)
+	if !with_ok do return ui.fail("dither: %v is not a slot (0-%v) or a six-digit hex colour", args[2], slots - 1)
 
 	ratio, ratio_ok := strconv.parse_f32(args[3])
 	if !ratio_ok || ratio < 0 || ratio > 1 do return ui.fail("dither: the ratio is a number from 0 to 1")

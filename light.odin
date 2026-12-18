@@ -8,10 +8,10 @@ import rl "vendor:raylib"
 // A room is not dimmed as the clock runs. It is painted again for each light
 // it is seen in, and the right painting is shown:
 //
-//     pool_deck.sprite           day
-//     pool_deck.sunset.sprite    the sun low, shadows long one way
-//     pool_deck.night.sprite     the moon, or the lamps
-//     pool_deck.sunrise.sprite   the sun low, shadows long the other way
+//     pond_bank.sprite           day
+//     pond_bank.sunset.sprite    the sun low, shadows long one way
+//     pond_bank.night.sprite     the moon, or the lamps
+//     pond_bank.sunrise.sprite   the sun low, shadows long the other way
 //
 // The same goes for any sprite an object wears: `sprite=lamp_glow` looks for
 // `lamp_glow.night` at night. A lamp is then nothing by day, a little at dusk
