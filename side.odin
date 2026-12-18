@@ -8,11 +8,11 @@ import rl "vendor:raylib"
 // across each. Every outdoor screen looks the same way (north, up the
 // picture), so a room's sides are its compass:
 //
-//     side north to=inside_path span=384,640
-//     side east  to=banda_front span=400,608 name=banda
+//     side north to=garden_path span=384,640
+//     side east  to=porch_front span=400,608 name=porch
 //     side south to=track span=448,576 gate=g1
 //     shut south Padlocked at dusk. One key, on his belt.
-//     side west  to=donga span=400,608 arrive=880,560     # a long walk
+//     side west  to=gully span=400,608 arrive=880,560     # a long walk
 //
 // `span` is the stretch of the side the walk band crosses, measured along it:
 // x for north and south, y for east and west, in canvas pixels. Walking off
@@ -23,7 +23,7 @@ import rl "vendor:raylib"
 // floor ends, as anywhere. `gate=` names one of the game's gates (World.gates)
 // and while it is shut the side refuses, with its `shut <dir>` line or the
 // gate's own words; every side and exit that names the gate shuts with it, in
-// every room at once. `name=` is a noun: GO BANDA, as an exit's name is.
+// every room at once. `name=` is a noun: GO PORCH, as an exit's name is.
 //
 // Three ways over, as for an edge (edge.odin), and an edge wins wherever both
 // could apply — a drop is not a doorway:
@@ -119,7 +119,7 @@ Side :: struct {
 // it loads its rooms. `text` is the refusal for a side or exit with no `shut`
 // line of its own.
 //
-//     {name = "g1", shut = "dusk,!main_gate_open", text = "Padlocked at dusk."}
+//     {name = "g1", shut = "dusk,!farm_gate_open", text = "Padlocked at dusk."}
 Gate :: struct {
 	name: string,
 	shut: string, // a condition: `,` is and, `|` is or (flags.odin)

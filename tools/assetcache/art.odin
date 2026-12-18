@@ -12,7 +12,7 @@ import rl "vendor:raylib"
 // The room editor used to open a scene by loading the game's whole assets
 // folder — every sprite, every character, every backdrop in every light, a
 // thousand textures — so that it could draw the dozen a room names and offer
-// the rest on a shelf down the side. Opening the office took six hundred
+// the rest on a shelf down the side. Opening the study took six hundred
 // megabytes, and the browser did the same again for every room it previewed.
 // The cutscene editor did the same to draw a room and ten people in it.
 //
@@ -159,7 +159,7 @@ trace :: proc(format: string, args: ..any) {
 Art :: struct {
 	index:   Asset_Index,
 	scale:   f32, // how much the art is blown up: 3.2 puts 320-wide art on a 1024 room
-	sprites: map[string]Art_Sprite, // by asset name ("admin.night")
+	sprites: map[string]Art_Sprite, // by asset name ("study.night")
 	chars:   map[string]Art_Char,   // by character name
 	frame:   int, // the editor's frame count: what was drawn this frame is wanted
 	loaded:  int, // how many are on the GPU now, for the trace and the tests

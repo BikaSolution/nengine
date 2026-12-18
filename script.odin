@@ -10,7 +10,7 @@ import "core:strings"
 // a line of dialogue without sitting at the prompt typing, and it is what
 // `just smoke` drives.
 //
-//     just game --skip --script "look; !room admin; look at the chest; !tick 40"
+//     just game --skip --script "look; !room study; look at the chest; !tick 40"
 //
 // A line starting `!` is the harness talking to the game rather than the
 // player talking to the protagonist. Those are not in the vocabulary, cannot

@@ -15,9 +15,9 @@ import rl "vendor:raylib"
 //     w.beats = BEATS[:]
 //
 //     BEATS := [?]ne.Beat{
-//         {name = "heard_appointment", room = "fire_pit", from = 20*60+20, until = 20*60+28,
+//         {name = "heard_appointment", room = "fireside", from = 20*60+20, until = 20*60+28,
 //          area = {300, 480, 160, 80}, lines = APPOINTMENT[:], on_play = heard_it},
-//         {name = "saw_appointment", room = "fire_pit", from = 20*60+20, until = 20*60+28,
+//         {name = "saw_appointment", room = "fireside", from = 20*60+20, until = 20*60+28,
 //          only = "!heard_appointment", lines = SAW_IT[:]},
 //     }
 //

@@ -93,6 +93,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('spec'), ap.add_argument('--keys', required=True), ap.add_argument('--box')
     ap.add_argument('--png'), ap.add_argument('--pal'), ap.add_argument('--scale', type=float, default=10)
+    charfile.add_palette_arg(ap)
     a = ap.parse_args()
     g, pal = charfile.load(a.spec, a.pal)
     box = tuple(map(int, a.box.split(','))) if a.box else (0, 0, len(g[0]) - 1, len(g) - 1)
@@ -103,7 +104,7 @@ def main():
     if a.png:
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, 'g.png')
-            charfile.render_png(g, pal, p, 'green', a.scale)
+            charfile.render_png(g, pal, p, 'green', a.scale, charfile.palette_numbers(a.palette))
             args = [p, '-fill', 'none', '-stroke', '#00ffff', '-strokewidth', '2']
             s = a.scale
             for (x, y) in out:

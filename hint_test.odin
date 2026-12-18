@@ -9,7 +9,7 @@ import "core:testing"
 
 @(private = "file")
 AWARDS := [?]Award {
-	{"field_book", "Fairbank's field book", 10, 0, 0, ""},
+	{"logbook", "Fairbank's logbook", 10, 0, 0, ""},
 	{"boiler_log", "The boiler was lit at 23:40", 20, 23 * 60, 25 * 60, ""},
 	{"the_flap", "Tied from the outside", 20, 0, 0, "pickett_dead"},
 	{"the_lie", "No, never", 0, 0, 0, ""},
@@ -18,9 +18,9 @@ AWARDS := [?]Award {
 @(private = "file")
 HINTS := [?]Hint {
 	{award = "boiler_log", place = "kitchen", nudge = "a", clearer = "b", answer = "c", does = "read log"},
-	{award = "field_book", needs = "has_lamp", place = "tent", nudge = "a", clearer = "b", answer = "c", does = "look at book; read it"},
+	{award = "logbook", needs = "has_lamp", place = "tent", nudge = "a", clearer = "b", answer = "c", does = "look at book; read it"},
 	{award = "the_flap", nudge = "a", clearer = "b", answer = "c", does = "look at flap"},
-	{award = "field_book", from = 20 * 60, until = 21 * 60, nudge = "a", clearer = "b", answer = "c", does = "x"},
+	{award = "logbook", from = 20 * 60, until = 21 * 60, nudge = "a", clearer = "b", answer = "c", does = "x"},
 	{nudge = "sleep on it", clearer = "b", answer = "c", does = "sleep"}, // idle
 }
 
@@ -41,7 +41,7 @@ the_hint_is_the_first_entry_that_can_be_done :: proc(t: ^testing.T) {
 	defer tidy(&w)
 	testing.expect_value(t, first_hint(&w), 0) // the boiler, in its hour
 	award(&w, "boiler_log")
-	// Done: never pointed at again. The field book wants a lamp first.
+	// Done: never pointed at again. The logbook wants a lamp first.
 	testing.expect_value(t, first_hint(&w), 4) // nothing scores: the idle entry
 	set_flag(&w, "has_lamp", true)
 	testing.expect_value(t, first_hint(&w), 1)
@@ -97,7 +97,7 @@ asking_changes_nothing :: proc(t: ^testing.T) {
 what_is_still_out_there :: proc(t: ^testing.T) {
 	w := hinted_world(23 * 60 + 30)
 	defer tidy(&w)
-	// The field book and the boiler; not the other branch's flap, and not the
+	// The logbook and the boiler; not the other branch's flap, and not the
 	// award worth nothing.
 	pts, n := points_open(&w)
 	testing.expect_value(t, pts, 30)
@@ -118,17 +118,17 @@ coverage_names_what_has_no_hint :: proc(t: ^testing.T) {
 	lone := [?]Hint{{award = "nobody", nudge = "a", clearer = "b", answer = "c"}}
 	w.hints = lone[:]
 	report = hint_coverage(&w)
-	testing.expect(t, strings.contains(report, "no hint: field_book boiler_log the_flap"), report)
+	testing.expect(t, strings.contains(report, "no hint: logbook boiler_log the_flap"), report)
 	testing.expect(t, strings.contains(report, "names no award: nobody"), report)
 	testing.expect(t, strings.contains(report, "nothing to type"), report)
 }
 
 @(test)
 what_will_not_wait_comes_first :: proc(t: ^testing.T) {
-	// The field book is first in the table and will be there all night; the
+	// The logbook is first in the table and will be there all night; the
 	// boiler goes at one. The boiler is the hint.
 	table := [?]Hint {
-		{award = "field_book", nudge = "a", clearer = "b", answer = "c", does = "x"},
+		{award = "logbook", nudge = "a", clearer = "b", answer = "c", does = "x"},
 		{award = "boiler_log", nudge = "a", clearer = "b", answer = "c", does = "y"},
 	}
 	w := hinted_world(23 * 60 + 30)
@@ -154,10 +154,10 @@ a_mark_keeps_the_books_and_tries_nothing :: proc(t: ^testing.T) {
 		hint_walk_started = false
 	}
 	testing.expect_value(t, hint_bang(&w, "mark", nil), "") // the first: nothing earned yet, nothing tried
-	// The field book earned at 22:00 with no lamp: no entry for it could be done.
-	award(&w, "field_book")
+	// The logbook earned at 22:00 with no lamp: no entry for it could be done.
+	award(&w, "logbook")
 	out := hint_bang(&w, "mark", nil)
-	testing.expect(t, strings.contains(out, "[hint earned] field_book -- GAP"), out)
+	testing.expect(t, strings.contains(out, "[hint earned] logbook -- GAP"), out)
 	testing.expect(t, !strings.contains(out, "[hint check]"), "a mark tries nothing")
 	// In the boiler's hour its entry can be done, so earning it is no gap.
 	w.clock_start = 23 * 60 + 30

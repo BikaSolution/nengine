@@ -283,8 +283,8 @@ load_world :: proc(w: ^World, text: string) -> bool {
 // Death that names it goes back there, whatever was saved after:
 //
 //     ne.restore_point(w, "the question")                 // here, now
-//     ne.restore_point(w, "the gap", "the_gap", {760, 470}) // now, but standing there
-//     ne.die(w, {reason = "...", restore = "the gap"})
+//     ne.restore_point(w, "the stile", "the_stile", {760, 470}) // now, but standing there
+//     ne.die(w, {reason = "...", restore = "the stile"})
 //
 // A point can put her somewhere other than where she stands (`scene`, `at`):
 // the death on the path restores to the gate she should have taken the lamp

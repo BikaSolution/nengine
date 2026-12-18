@@ -11,12 +11,12 @@ a_cutscene_survives_being_written_and_read :: proc(t: ^testing.T) {
 	text := `# a scene
 cut arrival scene=veranda
 cast ada  char=ada  at=240,470 facing=right
-cast heir char=heir at=700,470 facing=left
+cast aunt char=aunt at=700,470 facing=left
 
 0.0  ada   walk_to 420,470
-1.6  heir  face left
-2.0  heir  say You're the agency girl.
-3.4  ada   think He knows my name.
+1.6  aunt  face left
+2.0  aunt  say You're the new girl.
+3.4  ada   think She knows my name.
 5.0  camera shake 0.40
 5.5  narrate The lamps had not been lit.
 5.8  sound gate
@@ -29,7 +29,7 @@ cast heir char=heir at=700,470 facing=left
 	testing.expect_value(t, c.name, "arrival")
 	testing.expect_value(t, c.scene, "veranda")
 	testing.expect_value(t, len(c.people), 2)
-	testing.expect_value(t, c.people[1].name, "heir")
+	testing.expect_value(t, c.people[1].name, "aunt")
 	testing.expect_value(t, c.people[1].facing, Facing.Left)
 	testing.expect_value(t, c.people[0].at.x, f32(240))
 
@@ -37,7 +37,7 @@ cast heir char=heir at=700,470 facing=left
 	testing.expect_value(t, c.cues[0].action, Cue_Action.Walk_To)
 	testing.expect_value(t, c.cues[0].to.x, f32(420))
 	// Free text runs to the end of the line, apostrophes and all.
-	testing.expect_value(t, c.cues[2].text, "You're the agency girl.")
+	testing.expect_value(t, c.cues[2].text, "You're the new girl.")
 	testing.expect_value(t, c.cues[4].action, Cue_Action.Shake)
 	testing.expect_value(t, c.cues[5].text, "The lamps had not been lit.")
 	testing.expect_value(t, c.cues[6].action, Cue_Action.Sound)

@@ -259,6 +259,13 @@ draw_card :: proc(text: string, alpha: f32) {
 // (screen_palette.odin). Any colour that is not a slot passes unchanged.
 @(private)
 begin_canvas :: proc() {
+	// The ride's offscreen textures are made on first use, by whatever first
+	// draws through a tint: a room's people at sunset, night or sunrise. Made
+	// inside the canvas's texture mode, a render texture unbinds the canvas,
+	// and everything drawn after it that frame is lost: the first tinted
+	// frame of a session drew no people (`!palette` at night saw it as
+	// thousands of pixels off its CPU twin). So they are made first.
+	ride_draw_setup()
 	rl.BeginTextureMode(target)
 }
 
@@ -280,6 +287,11 @@ end_canvas :: proc(shake: f32 = 0, time: f32 = 0, palette := PALETTE_DEFAULT) {
 	rl.DrawTexturePro(target.texture, src, dst, {0, 0}, 0, rl.WHITE)
 	screen_pass_end()
 	if screen_grab != nil do screen_grab^ = rl.LoadImageFromScreen() // !palette's window line
+	if canvas_grab != nil { // ... and the canvas that frame put through the pass
+		canvas_grab^ = rl.LoadImageFromTexture(target.texture)
+		rl.ImageFlipVertical(canvas_grab)
+		rl.ImageFormat(canvas_grab, .UNCOMPRESSED_R8G8B8A8)
+	}
 	rl.EndDrawing()
 
 	// Anything allocated with context.temp_allocator this frame is thrown away here.
@@ -289,7 +301,7 @@ end_canvas :: proc(shake: f32 = 0, time: f32 = 0, palette := PALETTE_DEFAULT) {
 // A picture of the window, written where you asked for it.
 //
 // raylib's own TakeScreenshot glues the working directory onto whatever it is
-// handed, so an absolute path becomes /home/you/project//tmp/shot.png and the
+// handed, so an absolute path becomes ~/project//tmp/shot.png and the
 // write fails with a warning in a log nobody reads. Grabbing the frame and
 // exporting it ourselves honours the path as typed.
 save_screenshot :: proc(path: string) -> bool {

@@ -103,6 +103,7 @@ def main():
     ap.add_argument('--neck', type=float, default=0.45)
     ap.add_argument('--out'), ap.add_argument('--char'), ap.add_argument('--txt')
     ap.add_argument('--scale', type=float, default=5)
+    charfile.add_palette_arg(ap)
     a = ap.parse_args()
     cw, ch = map(int, a.canvas.lower().split('x'))
     h = round(3.6 * a.third)
@@ -125,7 +126,7 @@ def main():
             tiles = []
             for name, g in (('front', gf), ('profile', gp)):
                 p = os.path.join(d, name + '.png')
-                charfile.render_png(g, charfile.BEGA, p, 'yellow', s)
+                charfile.render_png(g, charfile.BEGA, p, 'yellow', s, charfile.palette_numbers(a.palette))
                 args = [p, '-fill', 'none', '-stroke', '#0000aa', '-strokewidth', '1']
                 for k, v in L.items():
                     y = int((a.crown + v + 0.5) * s)

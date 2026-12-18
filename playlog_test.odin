@@ -139,7 +139,7 @@ the_play_log_gives_the_story_its_own_rows :: proc(t: ^testing.T) {
 
 	w: World
 	defer destroy_world(&w)
-	append(&w.scenes, Scene{name = "banda"})
+	append(&w.scenes, Scene{name = "porch"})
 	w.vocab = vocab_join(nil, context.temp_allocator)
 	testing.expect(t, log_open(&w, path))
 
@@ -158,7 +158,7 @@ the_play_log_gives_the_story_its_own_rows :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(rows), 2)
 	if len(rows) < 2 do return
 	testing.expect_value(t, rows[0][0], "+0:03") // no story clock: the play clock
-	testing.expect_value(t, rows[0][1], "banda (0,0)")
+	testing.expect_value(t, rows[0][1], "porch (0,0)")
 	testing.expect_value(t, rows[0][3], "(timer)")
 	testing.expect_value(t, rows[0][4], "story")
 	testing.expect_value(t, rows[0][6], "A hyena, somewhere past the wire.")

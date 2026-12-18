@@ -146,7 +146,7 @@ the_story_clock_survives_a_save :: proc(t: ^testing.T) {
 	w := clocked()
 	w.save_name = dir
 	w.on_clock = count_hours
-	append(&w.scenes, Scene{name = "fire_pit"})
+	append(&w.scenes, Scene{name = "fireside"})
 	defer tidy(&w)
 
 	tick(&w, 60)

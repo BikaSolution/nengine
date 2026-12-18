@@ -13,12 +13,12 @@ import rl "vendor:raylib"
 //
 //     cut arrival scene=veranda
 //     cast ada  char=ada  at=240,470 facing=right
-//     cast heir char=heir at=700,470 facing=left
+//     cast aunt char=aunt at=700,470 facing=left
 //     cast cart char=cart at=-80,500 speed=60
 //     0.0  ada   walk_to 420,470
-//     1.6  heir  face left
-//     2.0  heir  say You're the agency girl.
-//     3.4  ada   think He knows my name.
+//     1.6  aunt  face left
+//     2.0  aunt  say You're the new girl.
+//     3.4  ada   think She knows my name.
 //     4.0  line  A2.GT.FENCE 3-5
 //     4.5  cart  walk_to 1100,500
 //     5.0  camera shake 0.4
@@ -586,7 +586,7 @@ Cutscene_Player :: struct {
 }
 
 // A walk a cutscene interrupted. A cut that starts by itself (a beat, an
-// arrival) while she walks to the starboard rail must not eat GO STARBOARD:
+// arrival) while she walks to the stern rail must not eat GO STERN:
 // when it ends with her where it found her, in the same room, she carries on.
 Cut_Resume :: struct {
 	active:    bool,

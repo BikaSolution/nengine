@@ -1,0 +1,545 @@
+package main
+
+import ne "../../"
+import "../pixel"
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import "core:testing"
+import rl "vendor:raylib"
+
+// `nart palette check`, `nart convert` and the rows of `nart palette sheet`,
+// on a small game written into a folder of its own.
+
+@(private = "file")
+SPRITE :: `# nengine sprite
+# a lamp
+sprite lamp
+size 2 1
+frames 1
+mode bega
+pal . 0,0,0,0
+pal # 0,0,0,255
+pal X 170,85,0,255
+frame 0
+#X
+`
+
+@(private = "file")
+Game :: struct {
+	dir: string, // the folder, owned
+}
+
+// A lamp at night: its left pixel is slot 1, which dusk shows as ega 8.
+@(private = "file")
+NIGHT :: `# nengine sprite
+sprite yard.night
+size 2 1
+frames 1
+mode bega
+pal . 0,0,0,0
+pal B 1
+frame 0
+B.
+`
+
+// A game: assets/palettes/{default,dusk}.palette, assets/scenes/yard.scene
+// (painted by day and at night, a night line and a lamp-lit one, two
+// people, a post always and a lantern when the lamps are lit),
+// assets/scenes/shed.scene (a light whose every line has a `when=`, and a
+// line a later one always overrides), assets/scenes/barn.scene (nobody
+// in it), assets/sprites/lamp.sprite.
+@(private = "file")
+game_make :: proc(t: ^testing.T) -> (g: Game) {
+	dir, err := os.make_directory_temp("", fmt.tprintf("nart_palettes_%v_*", os.get_pid()), context.allocator)
+	testing.expect(t, err == nil)
+	g.dir = dir
+	for sub in ([]string{"assets", "assets/palettes", "assets/scenes", "assets/sprites", "assets/characters"}) {
+		os.make_directory(fmt.tprintf("%v/%v", dir, sub))
+	}
+	card := ne.palette_file_text({name = "default", size = 16, palette = ne.PALETTE_DEFAULT})
+	write(g, "assets/palettes/default.palette", card)
+	dusk, _ := strings.replace(card, "palette default", "palette dusk", 1, context.temp_allocator)
+	dusk, _ = strings.replace(dusk, "slot 1 1\n", "slot 1 8\n", 1, context.temp_allocator)
+	write(g, "assets/palettes/dusk.palette", dusk)
+	write(g, "assets/scenes/yard.scene", `scene yard
+bg yard
+palette night dusk
+palette night default when=lamps_lit
+obj teller pos=10,10 char=teller
+obj teller2 pos=20,10 char=teller when=late
+obj cook pos=30,10 char=cook
+obj post pos=320,320 sprite=lamp
+obj lantern pos=640,320 sprite=lamp when=lamps_lit
+`)
+	write(g, "assets/scenes/shed.scene", `scene shed
+bg yard
+palette night dusk when=late
+palette day dusk
+palette day default
+`)
+	write(g, "assets/scenes/barn.scene", "scene barn\nbg barn\n")
+	write(g, "assets/scenes/porch.scene", "scene porch\nbg yard\npalette night dawn\n")
+	write(g, "assets/scenes/yard.sprite", SPRITE)
+	write(g, "assets/scenes/yard.night.sprite", NIGHT)
+	write(g, "assets/sprites/lamp.sprite", SPRITE)
+	return
+}
+
+@(private = "file")
+write :: proc(g: Game, rel, text: string) {
+	ne.write_data_file(fmt.tprintf("%v/%v", g.dir, rel), text)
+}
+
+@(private = "file")
+at :: proc(g: Game, rel: string) -> string {
+	return fmt.tprintf("%v/%v", g.dir, rel)
+}
+
+@(private = "file")
+game_destroy :: proc(g: ^Game) {
+	os.remove_all(g.dir)
+	delete(g.dir)
+}
+
+@(test)
+a_palette_file_is_checked_as_the_game_reads_it :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	names := make(map[string][]string, allocator = context.temp_allocator)
+	lines, ok := check_file(at(g, "assets/palettes/dusk.palette"), &names)
+	testing.expect(t, ok, strings.join(lines[:], "\n", context.temp_allocator))
+
+	// A slot missing; a file whose name is not its palette's.
+	text, _ := ne.read_data_file(at(g, "assets/palettes/dusk.palette"))
+	short, _ := strings.replace(text, "slot 15 63\n", "", 1, context.temp_allocator)
+	write(g, "assets/palettes/short.palette", short)
+	lines, ok = check_file(at(g, "assets/palettes/short.palette"), &names)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(lines[0], "palette is called dusk"), lines[0])
+	renamed, _ := strings.replace(short, "palette dusk", "palette short", 1, context.temp_allocator)
+	write(g, "assets/palettes/short.palette", renamed)
+	lines, ok = check_file(at(g, "assets/palettes/short.palette"), &names)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(lines[0], "slot(s) 15 missing"), lines[0])
+}
+
+@(test)
+a_pictures_legends_and_palette_are_checked :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	names := make(map[string][]string, allocator = context.temp_allocator)
+	lines, ok := check_file(at(g, "assets/sprites/lamp.sprite"), &names)
+	testing.expect(t, ok)
+	testing.expect(t, strings.contains(lines[0], "2 written as RGBA"), lines[0])
+
+	// A palette the game has, and one it has not.
+	named, _ := strings.replace(SPRITE, "mode bega\n", "mode bega\npalette dusk\n", 1, context.temp_allocator)
+	write(g, "assets/sprites/named.sprite", named)
+	lines, ok = check_file(at(g, "assets/sprites/named.sprite"), &names)
+	testing.expect(t, ok, lines[0])
+	unknown, _ := strings.replace(SPRITE, "mode bega\n", "mode bega\npalette dawn\n", 1, context.temp_allocator)
+	write(g, "assets/sprites/unknown.sprite", unknown)
+	lines, ok = check_file(at(g, "assets/sprites/unknown.sprite"), &names)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(lines[0], "line 7: palette dawn: there is no dawn.palette"), lines[0])
+
+	// A slot out of range, and a colour that is no slot.
+	bad, _ := strings.replace(SPRITE, "pal X 170,85,0,255", "pal X 16", 1, context.temp_allocator)
+	write(g, "assets/sprites/bad.sprite", bad)
+	lines, ok = check_file(at(g, "assets/sprites/bad.sprite"), &names)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(lines[0], "line 9: pal X"), lines[0])
+	odd, _ := strings.replace(SPRITE, "pal X 170,85,0,255", "pal X 86,42,30,255", 1, context.temp_allocator)
+	write(g, "assets/sprites/odd.sprite", odd)
+	lines, ok = check_file(at(g, "assets/sprites/odd.sprite"), &names)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(lines[0], "86,42,30,255 is not one of the 16 slots"), lines[0])
+}
+
+@(test)
+convert_writes_slots_and_the_picture_loads_the_same :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	path := at(g, "assets/sprites/lamp.sprite")
+	said, ok := convert_file(path, true)
+	testing.expect(t, ok, said)
+	testing.expect(t, strings.contains(said, "2 legend(s) would be slots"), said)
+	text, _ := ne.read_data_file(path)
+	testing.expect_value(t, text, SPRITE) // --dry writes nothing
+
+	said, ok = convert_file(path, false)
+	testing.expect(t, ok, said)
+	text, _ = ne.read_data_file(path)
+	testing.expect(t, strings.contains(text, "pal X 6\n") && strings.contains(text, "# a lamp\n"), text)
+	testing.expect(t, loads_the_same(SPRITE, text, .Sprite))
+	said, ok = convert_file(path, false)
+	testing.expect(t, ok && strings.contains(said, "already in slots"), said)
+
+	names := make(map[string][]string, allocator = context.temp_allocator)
+	lines, checked := check_file(path, &names)
+	testing.expect(t, checked && strings.contains(lines[0], "ok, 2 slot legend(s)"), lines[0])
+}
+
+@(test)
+convert_refuses_a_colour_that_is_no_slot_and_leaves_the_file :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	odd, _ := strings.replace(SPRITE, "pal X 170,85,0,255", "pal X 86,42,30,255", 1, context.temp_allocator)
+	path := at(g, "assets/sprites/odd.sprite")
+	write(g, "assets/sprites/odd.sprite", odd)
+	said, ok := convert_file(path, false)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(said, "line 9: pal X: 86,42,30,255 is not one of the 16 slots"), said)
+	text, _ := ne.read_data_file(path)
+	testing.expect_value(t, text, odd)
+
+	// Two texts that load differently are not the same picture.
+	other, _ := strings.replace(SPRITE, "#X\n", "X#\n", 1, context.temp_allocator)
+	testing.expect(t, !loads_the_same(SPRITE, other, .Sprite))
+}
+
+@(test)
+a_sheet_has_a_row_for_each_light_and_line :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	b := new(pixel.Book)
+	defer free(b)
+	pixel.book_read(b, at(g, "assets"))
+	defer pixel.book_destroy(b)
+	rows := sheet_rows(b, "yard")
+	labels := make([dynamic]string, context.temp_allocator)
+	for r in rows do append(&labels, fmt.tprintf("%v (%v)", r.label, r.painting))
+	got := strings.join(labels[:], "; ", context.temp_allocator)
+	// Day and night are painted; sunset and sunrise borrow day's painting and
+	// name no palette, so they are not lights the room has.
+	testing.expect_value(t, got, "yard day: default (yard); yard night: dusk (yard.night); yard night: default  when=lamps_lit (yard.night)")
+	testing.expect_value(t, rows[1].palette[1], 8)
+	testing.expect_value(t, rows[2].palette[1], 1)
+
+	// Its people, once each; and the rooms a character is drawn in.
+	people := pixel.book_people_of(b, "yard")
+	testing.expect_value(t, strings.join(people, " ", context.temp_allocator), "teller cook")
+	rooms := pixel.book_rooms_of(b, "cook")
+	testing.expect_value(t, len(rooms), 1)
+}
+
+@(test)
+a_picture_is_seen_through_the_choice_named :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	s: pixel.Seen
+	pixel.seen_open(&s, at(g, "assets/sprites/lamp.sprite"), "", "cook")
+	defer pixel.seen_close(&s)
+	testing.expect_value(t, s.palette, ne.PALETTE_DEFAULT)
+	testing.expect(t, pixel.seen_pick(&s, "yard night"))  // as the room opens: the plain line
+	testing.expect_value(t, s.palette[1], 8)
+	testing.expect(t, pixel.seen_pick(&s, "yard night 2")) // the lamp-lit line
+	testing.expect_value(t, s.palette[1], 1)
+	testing.expect(t, pixel.seen_pick(&s, "palette dusk"))
+	testing.expect_value(t, s.palette[1], 8)
+	testing.expect(t, !pixel.seen_pick(&s, "yard nite"))
+	testing.expect(t, !pixel.seen_pick(&s, "palette dawn"))
+	testing.expect(t, !pixel.seen_pick(&s, "yard night 3"))
+	testing.expect_value(t, s.palette[1], 8) // unchanged by a choice that names nothing
+	// The cook's rooms come first, after the default.
+	testing.expect_value(t, s.choices[1].key, "yard day")
+	testing.expect_value(t, s.choices[1].note, "cook visits")
+}
+
+// --- fix round 1 ---
+
+@(private = "file")
+yard_book :: proc(g: Game) -> ^pixel.Book {
+	b := new(pixel.Book)
+	pixel.book_read(b, at(g, "assets"))
+	return b
+}
+
+@(private = "file")
+book_free :: proc(b: ^pixel.Book) {
+	pixel.book_destroy(b)
+	free(b)
+}
+
+@(test)
+a_sheet_row_shows_the_room_and_its_objects_through_its_palette :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	b := yard_book(g)
+	defer book_free(b)
+	art := sheet_art_read(at(g, "assets"), nil)
+	defer sheet_art_destroy(&art)
+	rows := sheet_rows(b, "yard")
+	testing.expect_value(t, len(rows), 3)
+
+	dusk, _, dusk_objects, dusk_waiting := sheet_tile(b, &rows[1], nil, &art, 1)
+	defer rl.UnloadImage(dusk)
+	lit, _, lit_objects, _ := sheet_tile(b, &rows[2], nil, &art, 1)
+	defer rl.UnloadImage(lit)
+	// The night painting's slot 1, as each row's palette shows it.
+	testing.expect_value(t, rl.GetImageColor(dusk, 0, 0), ne.ega_colour(8))
+	testing.expect_value(t, rl.GetImageColor(lit, 0, 0), ne.ega_colour(1))
+	// The post always; the lantern (its X at 200,99) only while the lamps are lit.
+	testing.expect_value(t, dusk_objects, 1)
+	testing.expect_value(t, dusk_waiting, 1)
+	testing.expect_value(t, strings.join(flags_unset(pixel.book_room(b, "yard"), rows[:1], nil), " ", context.temp_allocator), "lamps_lit")
+	testing.expect_value(t, len(flags_unset(pixel.book_room(b, "yard"), rows, nil)), 0) // the lamp-lit row sets it
+	testing.expect_value(t, lit_objects, 2)
+	black := rl.Color{0, 0, 0, 255}
+	testing.expect_value(t, rl.GetImageColor(dusk, 200, 99), black)
+	testing.expect(t, rl.GetImageColor(lit, 200, 99) != black)
+	testing.expect(t, rl.GetImageColor(dusk, 100, 99) != black)
+
+	// --flags sets a flag on every row.
+	art.flags = {"lamps_lit"}
+	flagged, _, flagged_objects, _ := sheet_tile(b, &rows[1], nil, &art, 1)
+	defer rl.UnloadImage(flagged)
+	testing.expect_value(t, flagged_objects, 2)
+}
+
+@(test)
+a_light_with_only_when_lines_opens_plain_and_a_dead_line_says_so :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	b := yard_book(g)
+	defer book_free(b)
+	labels := make([dynamic]string, context.temp_allocator)
+	for r in sheet_rows(b, "shed") do append(&labels, r.label)
+	got := strings.join(labels[:], "; ", context.temp_allocator)
+	testing.expect_value(t, got, "shed day: dusk  (never shown: a later line always holds); shed day: default; shed night: default  (as it opens); shed night: dusk  when=late")
+
+	// With --flags, the row "as it opens" is the palette those flags choose.
+	art := sheet_art_read(at(g, "assets"), nil)
+	defer sheet_art_destroy(&art)
+	art.flags = {"late"}
+	shed := sheet_rows(b, "shed")
+	tile, _, _, _ := sheet_tile(b, &shed[2], nil, &art, 1)
+	defer rl.UnloadImage(tile)
+	testing.expect_value(t, shed[2].palette[1], 8)
+	testing.expect(t, strings.contains(shed[2].label, "with late"), shed[2].label)
+	// A tried row keeps the file it was given.
+	shed[2].tried = true
+	shed[2].palette = ne.PALETTE_DEFAULT
+	tried, _, _, _ := sheet_tile(b, &shed[2], nil, &art, 1)
+	defer rl.UnloadImage(tried)
+	testing.expect_value(t, shed[2].palette, ne.PALETTE_DEFAULT)
+
+	// A line naming a palette with no file shows the default, and says so.
+	rows := sheet_rows(b, "porch")
+	testing.expect_value(t, len(rows), 2)
+	testing.expect_value(t, rows[1].label, "porch night: dawn (no file: the default)")
+	testing.expect_value(t, rows[1].palette, ne.PALETTE_DEFAULT)
+}
+
+@(test)
+a_pictures_own_palette_and_the_rooms_are_offered_in_order :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	path := at(g, "assets/sprites/lamp.sprite")
+	s: pixel.Seen
+	defer pixel.seen_close(&s)
+
+	// Its own palette is where it starts, and is not a choice made.
+	pixel.seen_open(&s, path, "dusk", "")
+	testing.expect_value(t, s.palette[1], 8)
+	testing.expect(t, !pixel.seen_chosen(&s))
+	testing.expect_value(t, s.choices[1].key, "palette dusk")
+
+	// An own palette with no file shows the default, and says so.
+	pixel.seen_open(&s, path, "dawn", "")
+	testing.expect_value(t, s.palette, ne.PALETTE_DEFAULT)
+	testing.expect(t, strings.contains(s.label, "(no file"), s.label)
+
+	// A character's rooms first; a room it is not in has no note.
+	pixel.seen_open(&s, path, "", "cook")
+	testing.expect_value(t, s.choices[1].key, "yard day")
+	barn := false
+	for c in s.choices do if c.key == "barn day" {
+		barn = true
+		testing.expect_value(t, c.note, "")
+	}
+	testing.expect(t, barn)
+
+	// shift+V from the start steps one choice at a time; from the last it
+	// comes round to the first.
+	pixel.seen_open(&s, path, "", "cook")
+	pixel.seen_next(&s)
+	testing.expect_value(t, s.key, s.choices[0].key)
+	pixel.seen_next(&s)
+	testing.expect_value(t, s.key, s.choices[1].key)
+	testing.expect(t, pixel.seen_pick(&s, s.choices[len(s.choices) - 1].key))
+	pixel.seen_next(&s)
+	testing.expect_value(t, s.key, "default")
+}
+
+@(test)
+a_picture_beside_the_game_sees_its_rooms_and_its_drafts :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	os.make_directory(at(g, "review"))
+	os.make_directory(at(g, "review/x"))
+	write(g, "review/x/pic.sprite", SPRITE)
+	dusk, _ := ne.read_data_file(at(g, "assets/palettes/dusk.palette"))
+	draft, _ := strings.replace(dusk, "palette dusk", "palette try", 1, context.temp_allocator)
+	draft, _ = strings.replace(draft, "slot 1 8\n", "slot 1 9\n", 1, context.temp_allocator)
+	write(g, "review/x/try.palette", draft)
+
+	path := at(g, "review/x/pic.sprite")
+	testing.expect_value(t, pixel.game_assets(path), at(g, "assets"))
+	s: pixel.Seen
+	defer pixel.seen_close(&s)
+	pixel.seen_open(&s, path)
+	testing.expect(t, pixel.seen_pick(&s, "yard night"))
+	testing.expect_value(t, s.palette[1], 8)
+	found := false
+	for c in s.choices do if c.note == "a draft" do found = true
+	testing.expect(t, found)
+	testing.expect(t, pixel.seen_pick(&s, fmt.tprintf("palette %v", at(g, "review/x/try.palette"))))
+	testing.expect_value(t, s.palette[1], 9)
+	testing.expect(t, !strings.contains(s.label, g.dir), s.label) // no path from / on screen
+	for c in s.choices do testing.expect(t, !strings.contains(c.label, g.dir), c.label)
+	testing.expect(t, !pixel.seen_pick(&s, fmt.tprintf("palette %v", at(g, "review/x/none.palette"))))
+	testing.expect_value(t, s.palette[1], 9)
+}
+
+@(test)
+a_draft_picture_naming_the_draft_beside_it_is_seen_through_that_draft :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	os.make_directory(at(g, "review"))
+	os.make_directory(at(g, "review/x"))
+	dusk, _ := ne.read_data_file(at(g, "assets/palettes/dusk.palette"))
+	draft, _ := strings.replace(dusk, "palette dusk", "palette try", 1, context.temp_allocator)
+	draft, _ = strings.replace(draft, "slot 1 8\n", "slot 1 9\n", 1, context.temp_allocator)
+	write(g, "review/x/try.palette", draft)
+	own, _ := strings.replace(NIGHT, "mode bega\n", "mode bega\npalette try\n", 1, context.temp_allocator)
+	write(g, "review/x/pic.sprite", own)
+	path := at(g, "review/x/pic.sprite")
+
+	// The editor and the png both open on the draft, and say it is one.
+	s: pixel.Seen
+	pixel.seen_open(&s, path, "try", "")
+	testing.expect_value(t, s.palette[1], 9)
+	testing.expect(t, strings.contains(s.label, "a draft beside it"), s.label)
+	testing.expect(t, pixel.seen_own_found(&s))
+	testing.expect(t, pixel.seen_pick(&s, "palette try"))
+	testing.expect_value(t, s.palette[1], 9)
+	pixel.seen_close(&s)
+	p, label, ok := png_palette(path, "try", "", "")
+	testing.expect(t, ok)
+	testing.expect_value(t, p[1], 9)
+	testing.expect(t, strings.contains(label, "a draft beside it"), label)
+	// palette check passes it, and says the game has no such palette yet.
+	names := make(map[string][]string, allocator = context.temp_allocator)
+	lines, checked := check_file(path, &names)
+	testing.expect(t, checked, lines[0])
+	testing.expect(t, strings.contains(lines[0], "palette try (a draft beside it: the game has no such palette yet)"), lines[0])
+
+	// With the draft gone, its palette is found nowhere: the png refuses
+	// (no picture in the default passing for it), and the check fails.
+	os.remove(at(g, "review/x/try.palette"))
+	_, _, ok = png_palette(path, "try", "", "")
+	testing.expect(t, !ok)
+	_, _, ok = png_palette(path, "try", "", "default")
+	testing.expect(t, ok) // a --seen choice still writes it
+	clear(&names)
+	lines, checked = check_file(path, &names)
+	testing.expect(t, !checked, lines[0])
+}
+
+@(test)
+a_path_on_screen_is_from_the_working_folder_or_only_its_file :: proc(t: ^testing.T) {
+	cwd, _ := os.get_working_directory(context.temp_allocator)
+	testing.expect_value(t, pixel.shown_path(fmt.tprintf("%v/a/b.palette", cwd)), "a/b.palette")
+	testing.expect_value(t, pixel.shown_path("/nowhere/at/all/b.palette"), ".../b.palette")
+	testing.expect_value(t, pixel.shown_path("a/b.palette"), "a/b.palette")
+}
+
+@(test)
+a_png_is_written_through_the_palette_seen :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	path := at(g, "assets/scenes/yard.night.sprite")
+	p, label, ok := png_palette(path, "", "", "yard night")
+	testing.expect(t, ok)
+	testing.expect(t, strings.has_prefix(label, "dusk"), label)
+	d, read := ne.load_sprite_data(path)
+	testing.expect(t, read)
+	defer ne.sprite_data_destroy(&d)
+	img := sprite_png_image(&d, 1, p)
+	defer rl.UnloadImage(img)
+	testing.expect_value(t, rl.GetImageColor(img, 0, 0), ne.ega_colour(8))
+	_, _, ok = png_palette(path, "", "", "yard nite")
+	testing.expect(t, !ok)
+}
+
+@(test)
+convert_refuses_a_link_unless_told_to_follow :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	target := at(g, "assets/sprites/lamp.sprite")
+	link := at(g, "assets/sprites/linked.sprite")
+	testing.expect(t, os.symlink(target, link) == nil)
+	said, ok := convert_file(link, false)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(said, "refused: a link to"), said)
+	// The link's target is shown from the working folder, or as its file only: never from /.
+	testing.expect(t, !strings.contains(said[strings.index(said, "a link to"):], g.dir), said)
+	text, _ := ne.read_data_file(target)
+	testing.expect_value(t, text, SPRITE)
+	said, ok = convert_file(link, false, follow = true)
+	testing.expect(t, ok, said)
+	text, _ = ne.read_data_file(target)
+	testing.expect(t, strings.contains(text, "pal X 6\n"), text)
+}
+
+@(test)
+dither_and_ramp_take_a_slot_number :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	slotted, _ := strings.replace(SPRITE, "pal X 170,85,0,255", "pal X 6", 1, context.temp_allocator)
+	slotted, _ = strings.replace(slotted, "#X\n", "XX\n", 1, context.temp_allocator)
+	write(g, "assets/sprites/slotted.sprite", slotted)
+	path := at(g, "assets/sprites/slotted.sprite")
+	testing.expect(t, dither_cmd({path, "6", "0", "0.5", "bayer2"}))
+	d, ok := ne.load_sprite_data(path)
+	testing.expect(t, ok)
+	defer ne.sprite_data_destroy(&d)
+	// Half the brown is now slot 0's key: the two pixels are not the same.
+	a := d.palette[ne.sprite_data_at(&d, 0, 0, 0)^].color
+	b := d.palette[ne.sprite_data_at(&d, 0, 1, 0)^].color
+	testing.expect(t, a != b)
+	testing.expect(t, (a == ne.slot_key(6) || a == ne.slot_key(0)) && (b == ne.slot_key(6) || b == ne.slot_key(0)))
+	// A slot past the game's sixteen is no colour.
+	testing.expect(t, !dither_cmd({path, "16", "0", "0.5"}))
+	testing.expect(t, ramp_cmd({path, "wood", "0", "6", "14"}))
+	testing.expect(t, !ramp_cmd({path, "wood", "6", "99"}))
+}
+
+@(test)
+check_with_slots_faults_rgba_and_any_check_faults_a_picture_with_no_legend :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	names := make(map[string][]string, allocator = context.temp_allocator)
+	lines, ok := check_file(at(g, "assets/sprites/lamp.sprite"), &names, strict = true)
+	testing.expect(t, !ok)
+	testing.expect_value(t, len(lines), 1) // one line a picture, not one a legend
+	testing.expect(t, strings.contains(lines[0], "2 legend(s) are slots written as RGBA, first at line 8 (--slots"), lines[0])
+	lines, ok = check_file(at(g, "assets/scenes/yard.night.sprite"), &names, strict = true)
+	testing.expect(t, ok, lines[0])
+
+	write(g, "assets/sprites/bare.sprite", "# nengine sprite\nsprite bare\nsize 1 1\nframes 1\nmode bega\nframe 0\n#\n")
+	lines, ok = check_file(at(g, "assets/sprites/bare.sprite"), &names)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(lines[0], "no `pal` legend above it"), lines[0])
+
+	// A legend written with a tab is a legend.
+	tabbed, _ := strings.replace(SPRITE, "pal X 170", "pal\tX 170", 1, context.temp_allocator)
+	write(g, "assets/sprites/tabbed.sprite", tabbed)
+	lines, ok = check_file(at(g, "assets/sprites/tabbed.sprite"), &names)
+	testing.expect(t, ok && strings.contains(lines[0], "ok, 2 slot legend(s)"), lines[0])
+	said, converted := convert_file(at(g, "assets/sprites/tabbed.sprite"), true)
+	testing.expect(t, converted, said)
+	testing.expect(t, strings.contains(said, "2 legend(s) would be slots"), said)
+}

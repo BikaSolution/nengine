@@ -7,19 +7,19 @@ import "core:strings"
 // Score, and how long it took.
 //
 // A mystery is scored on what the player worked out, so the points are on the
-// clues: found the field book, read the boiler log, noticed that one of them
+// clues: found the logbook, read the boiler log, noticed that one of them
 // was never wet. The game declares every award once, so that "45 of 250" can
 // be shown from the first minute, and then awards them by name as they
 // happen.
 //
 //     AWARDS := [?]ne.Award {
-//         {"field_book", "Fairbank's field book",  10, 0, 0},
-//         {"photograph", "The 1948 photograph",    15, 0, 0},
+//         {"logbook", "Fairbank's logbook",  10, 0, 0},
+//         {"photograph", "The old photograph",     15, 0, 0},
 //         {"boiler_log", "The boiler was lit at 23:40", 20, 23*60, 25*60},
 //     }
 //     w.awards = AWARDS[:]
 //
-//     ne.award(&w, "field_book")     // when it is found
+//     ne.award(&w, "logbook")        // when it is found
 //     ne.score(&w)                   // 10
 //     ne.score_text(&w)              // "10 of 45"
 //
@@ -29,12 +29,12 @@ import "core:strings"
 // by looking at a thing repeatedly is not a score.
 //
 // An award also sets a flag of the same name, so a clue can change the world
-// as well as the score without the game saying it twice — `when=field_book`
+// as well as the score without the game saying it twice — `when=logbook`
 // on anything in a room.
 
 Award :: struct {
-	name:   string, // what the game calls it: "field_book"
-	text:   string, // what to show at the end: "Fairbank's field book"
+	name:   string, // what the game calls it: "logbook"
+	text:   string, // what to show at the end: "Fairbank's logbook"
 	points: int,
 	// When it could be had, on the story clock: from, and until it was gone.
 	// 0 is "from the start" and "for good". The end of a game is where this
@@ -78,7 +78,7 @@ Earned :: struct {
 // Gives the award, if it hasn't been given already. True the first time only,
 // so a game can say something the first time and stay quiet afterwards:
 //
-//     if ne.award(w, "field_book") do ne.say(w, "Found it. (+10)")
+//     if ne.award(w, "logbook") do ne.say(w, "Found it. (+10)")
 award :: proc(w: ^World, name: string) -> bool {
 	if name == "" || has_award(w, name) do return false
 	if w.earned == nil do w.earned = make(map[string]f32)

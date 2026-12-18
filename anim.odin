@@ -26,8 +26,8 @@ package nengine
 //
 //     on cup take anim=pick_up action=take_cup You pick up the cup.
 //
-// A routine plays one with `step elena play wave once` (or `3x`), and a
-// cutscene with `2.50 elena play wave once`. A part nobody has drawn yet
+// A routine plays one with `step agnes play wave once` (or `3x`), and a
+// cutscene with `2.50 agnes play wave once`. A part nobody has drawn yet
 // plays for no time at all, so a half-finished character never holds the
 // game up.
 

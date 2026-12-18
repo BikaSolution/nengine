@@ -9,7 +9,7 @@ import rl "vendor:raylib"
 // Somebody going past outside: a figure that walks across a window, now and
 // then, while the player is indoors.
 //
-//     ne.set_passer(&w, {character = "stranger", chance = 0.10, max_delay = 20, only = "light_night"})
+//     ne.set_passer(&w, {character = "hiker", chance = 0.10, max_delay = 20, only = "light_night"})
 //
 // Each time the player comes into a room (go_to) that is `indoors`, has a
 // `window` line whose `when=` holds, and while `only` holds, the passer rolls

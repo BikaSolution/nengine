@@ -308,6 +308,9 @@ void main() {
 // When set, end_canvas reads the window into it once the pass has drawn
 // (`!palette`'s window line): what the player is shown.
 @(private) screen_grab: ^rl.Image
+// With it, the canvas that same frame handed the pass: the window is held
+// against its own frame, never a second drawing of it, which need not match.
+@(private) canvas_grab: ^rl.Image
 
 // Everything drawn between these two goes through the palette: end_canvas's
 // one draw of the canvas to the window. A tool may draw through it too:
@@ -454,25 +457,28 @@ picture_palette :: proc(w: ^World, sc: ^Scene) -> Palette {
 // own: end_canvas frees the frame's, and the script that asked is still
 // using its.
 @(private = "file")
-palette_drawn :: proc(w: ^World) -> (shown: Palette, window: rl.Image) {
+palette_drawn :: proc(w: ^World) -> (shown: Palette, window, canvas: rl.Image) {
 	arena: virtual.Arena
-	if virtual.arena_init_growing(&arena) != nil do return screen_shown, {}
+	if virtual.arena_init_growing(&arena) != nil do return screen_shown, {}, {}
 	defer virtual.arena_destroy(&arena)
 	context.temp_allocator = virtual.arena_allocator(&arena)
 	screen_grab = &window
+	canvas_grab = &canvas
 	draw(w)
 	screen_grab = nil
-	return screen_shown, window
+	canvas_grab = nil
+	return screen_shown, window, canvas
 }
 
-// The window as shown against the CPU twin: the canvas through `p` by
-// palette_apply, laid over black as end_canvas lays it. The window is
+// The window as shown against the CPU twin: the canvas the same frame drew
+// (`canvas`), through `p` by palette_apply, laid over black as end_canvas
+// lays it. The window is
 // cropped to the canvas's place in it, and brought to the canvas's size if
 // it is scaled. How many pixels differ (a step of one is the blend's
 // rounding where the canvas is part transparent); -1 if it could not be read.
 @(private = "file")
-window_differing :: proc(w: ^World, window: rl.Image, p: Palette) -> int {
-	if window.data == nil do return -1
+window_differing :: proc(window, canvas: rl.Image, p: Palette) -> int {
+	if window.data == nil || canvas.data == nil do return -1
 	win := rl.ImageCopy(window)
 	defer rl.UnloadImage(win)
 	rl.ImageFormat(&win, .UNCOMPRESSED_R8G8B8A8)
@@ -480,7 +486,7 @@ window_differing :: proc(w: ^World, window: rl.Image, p: Palette) -> int {
 	k := f32(win.width) / f32(max(rl.GetScreenWidth(), 1))
 	rl.ImageCrop(&win, {v.at.x * k, v.at.y * k, v.size.x * k, v.size.y * k})
 	if win.width != WIDTH || win.height != HEIGHT do rl.ImageResizeNN(&win, WIDTH, HEIGHT)
-	twin := screen_canvas_image(w)
+	twin := rl.ImageCopy(canvas)
 	defer rl.UnloadImage(twin)
 	palette_apply(&twin, p)
 	if win.width != twin.width || win.height != twin.height do return -1
@@ -624,7 +630,10 @@ PALETTE_BANG_USAGE :: "!palette [audit [screen] | pass | force <name|rotate|off>
 
 // !palette                 the screen's palette now and where it came from,
 //                          and the palette a frame drawn as play draws it
-//                          handed the pass (`shown`)
+//                          handed the pass (`shown`); the window against
+//                          that frame's canvas by palette_apply (`window`),
+//                          and that canvas against a second drawing of the
+//                          frame (`redrawn`)
 // !palette audit           the room she is in, drawn as play draws it in
 //                          every light it has a painting or a palette line
 //                          for, each audited
@@ -653,11 +662,19 @@ palette_bang :: proc(w: ^World, arg: string) -> string {
 	if len(args) == 0 {
 		say := strings.builder_make(context.temp_allocator)
 		p := screen_palette_now(w, &say)
-		shown, window := palette_drawn(w)
+		shown, window, canvas := palette_drawn(w)
 		defer rl.UnloadImage(window)
-		n := window_differing(w, window, shown)
+		defer rl.UnloadImage(canvas)
+		n := window_differing(window, canvas, shown)
 		on_window := fmt.tprintf("%v px differ from the CPU twin", n) if n >= 0 else "could not be read"
-		return fmt.tprintf("%v: %v\n    shown: %v\n    window: %v", strings.to_string(say), palette_text(p, size = size), palette_text(shown, size = size), on_window)
+		// The frame shown against a second drawing of it: anything drawn the
+		// first time and lost (or the other way round) shows here, not as the
+		// pass's fault. A frame that animates between the two can differ too.
+		again := screen_canvas_image(w)
+		defer rl.UnloadImage(again)
+		r := pixels_differing(canvas, again)
+		redrawn := fmt.tprintf("%v px differ from the frame shown", r) if r >= 0 else "could not be read"
+		return fmt.tprintf("%v: %v\n    shown: %v\n    window: %v\n    redrawn: %v", strings.to_string(say), palette_text(p, size = size), palette_text(shown, size = size), on_window, redrawn)
 	}
 	switch args[0] {
 	case "audit":

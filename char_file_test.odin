@@ -43,7 +43,7 @@ a_character_with_extra_poses_survives_a_round_trip :: proc(t: ^testing.T) {
 
 @(test)
 a_new_pose_starts_in_the_characters_colours :: proc(t: ^testing.T) {
-	c := character_new("elena")
+	c := character_new("agnes")
 	defer character_destroy(&c)
 	front := character_add_part(&c, "front")
 	append(&front.data.palette, Palette_Entry{'#', {28, 26, 32, 255}})

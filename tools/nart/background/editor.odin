@@ -56,6 +56,7 @@ open :: proc(e: ^Editor, path: string) -> bool {
 		e.dirty = true
 	}
 	room_find(&e.room, path)
+	px.canvas_seen_open(&e.canvas, path, e.data.own_palette)
 	e.loaded = true
 	e.preview.stale = true
 	return true
@@ -82,6 +83,8 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 	case .Discard: return false
 	case .None:
 	}
+	// What the picture is seen through, asked for: it takes the window.
+	if px.seen_step(&e.canvas.seen, status) do return true
 	screen := [2]f32{f32(rl.GetScreenWidth()), f32(rl.GetScreenHeight())}
 	body_h := screen.y - 40 - ui.footer_h(KEYS) // the header above, and the keys below
 	side_x := ui.split_right("nart.side", px.SIDE_W, screen.x, 40, body_h, 150, max(screen.x - 220, 150))
@@ -126,6 +129,7 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 		}
 		if ui.key_pressed(.G) do e.canvas.grid = !e.canvas.grid
 		px.canvas_brush_keys(&e.canvas, &e.data, status)
+		px.canvas_seen_keys(&e.canvas, status)
 		if ui.key_pressed(.H) do e.guides = !e.guides
 		if ui.key_pressed(.F) {
 			e.overlay = !e.overlay
@@ -146,6 +150,7 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 	ui.panel({0, 0, screen.x, 40})
 	leaving := ui.back_button() && ui.leave_request(e.dirty, ui.file_of(e.path))
 	ui.title_bar(e.data.name, e.path, e.dirty, side_x - 10, ui.BACK_W)
+	px.canvas_seen_bar(&e.canvas, side_x)
 	ui.label(i32(side_x) + 10, 11, px.canvas_mode_line(&e.data), ui.DIM, ui.SMALL)
 
 	ui.panel(side)
@@ -192,7 +197,7 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 	y += 34
 
 	ui.label(i32(x), i32(y), "as the game sees it", ui.DIM, ui.SMALL)
-	px.preview_draw(&e.preview, &e.data, {x, y + 18}, 1, w)
+	px.preview_draw(&e.preview, &e.data, px.seen_palette(&e.canvas.seen), {x, y + 18}, 1, w)
 
 	ui.splits_draw()
 	ui.footer(status, KEYS)
@@ -296,4 +301,4 @@ is_backdrop :: proc(path: string) -> bool {
 
 // The footer: this editor's keys, then the brush's, which every painting
 // editor shares (px.BRUSH_KEYS).
-KEYS :: "LMB paint  RMB erase  shift-drag select  ^C ^V ^X  ^Z undo  G grid  H thirds  F room  E export  ^S save  Esc ^B files  " + px.BRUSH_KEYS
+KEYS :: "LMB paint  RMB erase  shift-drag select  ^C ^V ^X  ^Z undo  G grid  H thirds  F room  E export  ^S save  Esc ^B files  " + px.BRUSH_KEYS + "  " + px.SEEN_KEYS

@@ -26,6 +26,10 @@ def tool(*p):
 
 
 def main():
+    # 0. the library's own checks: legends read as the engine reads them, grounds, sprites
+    charfile._check_pal_colour()
+    charfile._check_grounds_and_sprites()
+
     # 1. proportions guides (three builds)
     run(tool('figures', 'human_proportions_guide.py'), '--height', '82', '--heads', '5.5', '--sex', 'f',
         '--out', 'human_proportions_f82.png', '--char', 'mannequin_f82.char', '--txt', 'mannequin_f82.txt')
@@ -92,6 +96,34 @@ def main():
                      '-border', '4', '+append', os.path.join(HERE, 'outer_rim.png')])
     for f in ('_a.png', '_b.png'):
         os.remove(os.path.join(HERE, f))
+
+    # 6. a palette: the same mannequins through a night palette, where light grey shows as the card's
+    # dark grey, dark grey as a deep blue and white as light grey; the yellow ground (a slot) follows
+    # it. The rim the same black figure takes under it is the slot that now shows dark grey.
+    night = ['# nengine palette', '# a night for the examples: the greys stepped down, white to grey',
+             'palette example_night']
+    for s, n in enumerate(charfile.DEFAULT_PALETTE):
+        n = {7: 56, 8: 8, 15: 7}.get(s, n)
+        night.append('slot %d %d' % (s, n))
+    open(os.path.join(HERE, 'example_night.palette'), 'w').write('\n'.join(night) + '\n')
+    run(tool('review', 'compare_sheet.py'), '--out', 'compare_sheet_palette.png', '--scales', '3',
+        '--ground', 'yellow', '--title', 'compare_sheet: as stored, then --palette example_night.palette',
+        'mannequin_f82.char:front=as stored', 'mannequin_m96.char:front=as stored')
+    run(tool('review', 'compare_sheet.py'), '--out', '_n.png', '--scales', '3', '--ground', 'yellow',
+        '--palette', 'example_night.palette', '--title', ' ',
+        'mannequin_f82.char:front=example_night', 'mannequin_m96.char:front=example_night')
+    charfile.magick([os.path.join(HERE, 'compare_sheet_palette.png'), os.path.join(HERE, '_n.png'),
+                     '-background', '#222', '+append', os.path.join(HERE, 'compare_sheet_palette.png')])
+    os.remove(os.path.join(HERE, '_n.png'))
+    run(tool('checks', 'outer_rim.py'), 'fixture_black.char:front', '--box', '0,17,%d,%d' % (w - 1, h - 1),
+        '--palette', 'example_night.palette', '--check')
+
+    # 7. a sprite: the helpers read a .sprite (slot legends), frame 0 or frame N. A two-frame fixture,
+    # the mannequin and its black twin, written with write_sprite and read back by compare_sheet.
+    charfile.write_sprite(os.path.join(HERE, 'fixture_sprite.sprite'), 'fixture', w, h, [base, black])
+    run(tool('review', 'compare_sheet.py'), '--out', 'compare_sheet_sprite.png', '--scales', '2',
+        '--ground', 'sand', '--title', 'a .sprite, two frames',
+        'fixture_sprite.sprite=frame 0', 'fixture_sprite.sprite:1=frame 1')
     print('examples done')
 
 

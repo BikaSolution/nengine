@@ -220,19 +220,19 @@ anim_on_an_interaction_survives_the_scene_file :: proc(t: ^testing.T) {
 
 @(test)
 a_routine_can_play_something_once :: proc(t: ^testing.T) {
-	once, ok := parse_step(parse_line("step elena play wave once"), "step elena play wave once")
+	once, ok := parse_step(parse_line("step agnes play wave once"), "step agnes play wave once")
 	testing.expect(t, ok)
 	defer free_step(&once)
 	testing.expect_value(t, once.times, 1)
-	testing.expect_value(t, step_text(once, "elena"), "step elena play wave once")
+	testing.expect_value(t, step_text(once, "agnes"), "step agnes play wave once")
 
-	thrice, ok2 := parse_step(parse_line("step elena play wave 3x"), "step elena play wave 3x")
+	thrice, ok2 := parse_step(parse_line("step agnes play wave 3x"), "step agnes play wave 3x")
 	testing.expect(t, ok2)
 	defer free_step(&thrice)
 	testing.expect_value(t, thrice.times, 3)
-	testing.expect_value(t, step_text(thrice, "elena"), "step elena play wave 3x")
+	testing.expect_value(t, step_text(thrice, "agnes"), "step agnes play wave 3x")
 
-	timed, ok3 := parse_step(parse_line("step elena play cleaning 4"), "step elena play cleaning 4")
+	timed, ok3 := parse_step(parse_line("step agnes play cleaning 4"), "step agnes play cleaning 4")
 	testing.expect(t, ok3)
 	defer free_step(&timed)
 	testing.expect_value(t, timed.times, 0)

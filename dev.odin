@@ -9,7 +9,7 @@ import "core:strings"
 
 // The developer's two cheats, typed at the prompt like any command:
 //
-//     TELEPORT fuel store      to that screen, standing on its floor where
+//     TELEPORT wood store      to that screen, standing on its floor where
 //                              she would come in, as if she had walked in
 //     TIMETRAVEL 20:00         the clock on to then, the world with it
 //
@@ -18,11 +18,11 @@ import "core:strings"
 // the parser's answer to a word it does not know, whatever the game says to
 // that. The switch is `--dev` on the command line or `NENGINE_DEV=1` in the
 // environment (launch.odin), or `World.dev.on` for a test. With it on they
-// work in the harness too: `--dev --script 'teleport the gap; timetravel 8pm'`.
+// work in the harness too: `--dev --script 'teleport the stile; timetravel 8pm'`.
 //
-// **TELEPORT <place>** takes a room's name (`fuel_store`), the name with
-// spaces ("fuel store"), or any word the game gives for it in `dev.places`
-// with every synonym the vocabulary has for that word ("the gap", "tent six").
+// **TELEPORT <place>** takes a room's name (`wood_store`), the name with
+// spaces ("wood store"), or any word the game gives for it in `dev.places`
+// with every synonym the vocabulary has for that word ("the stile", "cottage six").
 // Case and spacing do not matter, a leading "the" or "to" is dropped, and the
 // start of a name is enough if only one room starts that way. A name that is
 // several rooms, or none, lists the near ones. TELEPORT on its own, or
@@ -196,8 +196,8 @@ on_free_floor :: proc(sc: ^Scene, p: [2]f32) -> bool {
 match_place :: proc(w: ^World, said: string) -> (room: int, ok: bool, why: string) {
 	want := place_key(said)
 	if want == "" do return 0, false, "[dev] Teleport where? TELEPORT LIST names them."
-	// The room's own name first: "kitchen" is the kitchen, whatever else
-	// a word of the game's calls a kitchen.
+	// The room's own name first: "dairy" is the dairy, whatever else
+	// a word of the game's calls a dairy.
 	for sc, i in w.scenes do if place_key(sc.name) == want do return i, true, ""
 	exact := make([dynamic]Place_Hit, context.temp_allocator)
 	starts := make([dynamic]Place_Hit, context.temp_allocator)
@@ -217,7 +217,7 @@ match_place :: proc(w: ^World, said: string) -> (room: int, ok: bool, why: strin
 		return 0, false, fmt.tprintf("[dev] \"%v\" is more than one place: %v.", said, hit_list(w, exact[:]))
 	case len(id_starts) == 1:
 		// The start of one room's own name, though a word of the game's for
-		// another starts the same way: "kitchen y" is the kitchen yard.
+		// another starts the same way: "dairy y" is the dairy yard.
 		return id_starts[0].room, true, ""
 	case len(starts) == 1:
 		return starts[0].room, true, ""
@@ -288,8 +288,8 @@ place_names :: proc(w: ^World, id: string) -> []string {
 }
 
 // A name as matching sees it: lower case, letters and digits only, a leading
-// "the", "to", "a" or "an" dropped. "To the Fuel-Store" is "fuelstore", and so
-// are fuel_store and FUEL STORE.
+// "the", "to", "a" or "an" dropped. "To the Wood-Store" is "woodstore", and so
+// are wood_store and WOOD STORE.
 place_key :: proc(s: string) -> string {
 	words := split_words(s)
 	for len(words) > 1 {

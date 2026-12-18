@@ -4,7 +4,7 @@
 
 | | | |
 | --- | --- | --- |
-| **nart** | art | four editors over one pixel engine: sprites, backdrops, characters, cutscenes |
+| **nart** | art | four editors over one pixel engine (sprites, backdrops, characters, cutscenes), and the palettes |
 | **nsound** | music | songs as a tracker grid or a sheet, and sound effects |
 | **nscene** | rooms | objects, the floor you may walk on, exits and triggers |
 
@@ -19,6 +19,7 @@
 | `nart/background/` | `.sprite`, 320x200 | A room. The floor, objects and exits of the `.scene` that uses it are drawn over the art while you paint, so you don't put a wall across a doorway. Thirds and a horizon. Exports the `.png` the game loads. |
 | `nart/character/` | `.char` | A person: the ten standard poses plus as many extras as the character needs, sharing one palette, each with its own size and speed. |
 | `nart/cutscene/` | `.cut` | A room, a cast and cues on a clock. No pixels in it at all — see below. |
+| `nart/palette/` | `.palette` | The sixteen colours a screen shows: a slot each, its colour one of the card's sixty-four. See [Palettes](#palettes). |
 
 **Every picture is drawn under a palette mode.** `bega` is the sixteen colours
 an EGA card came up in, `fega` any of the sixty-four it can make, `vga` six bits
@@ -75,8 +76,7 @@ mix reads as from across the room — which is the number you actually want, and
 no amount of staring at a ratio tells you it.
 
 `mixed` is the default: pure Bayer bands over a wide soft gradient, and the
-obvious fix of averaging ordered with noise makes every light level lie. See
-[lessons.md](../../.agents/lessons.md).
+obvious fix of averaging ordered with noise makes every light level lie.
 
 Changing a picture's mode and declaring its materials are deliberately *not*
 keys — they want to be typed and read back rather than reachable by leaning on
@@ -125,7 +125,7 @@ window.
 **The same rule as the engine applies here: if the next game would want it, it
 goes in the tools rather than in a script beside the game.** An editor, a CLI
 command or a check that any game would want belongs in `nart`, `nsound` or
-`nscene`, with nothing in it that knows what a leopard is. A one-off that only
+`nscene`, with nothing in it that knows which game it serves. A one-off that only
 makes sense for this case is a one-off, and it can live in the game's folder and
 be thrown away.
 
@@ -135,6 +135,122 @@ needed to *ship* a game: it's all authoring. The game only ever reads the
 files, so what you change in these editors is what you see when you press
 Start. A game keeps its files in its own `assets/` folder; the examples
 below call it `mygame/assets/`.
+
+## Palettes
+
+A picture is drawn in **slots**, and the screen it is on says what each slot
+looks like: sixteen of the card's sixty-four, one `.palette` file a screen
+(the engine's README, [Palettes](../README.md#palettes-sixteen-of-sixty-four-one-set-a-screen)).
+nart shows a picture the way the screen will.
+
+**Seen through a palette.** The art, the colour swatches, the dither panel,
+the mixer and the little picture of the art as the game draws it all go
+through the engine's own pass (`screen_pass_begin`), so a slot looks here as
+it will in the game. The button in the top bar, or `V`, asks what to see the
+picture through:
+
+- the game's default;
+- the picture's own palette, if its header names one (a close-up);
+- any room in any light, through each of that light's `palette` lines (a
+  night lit by electric light and a night lit by paraffin are two choices),
+  or through what the room opens in when the light names none;
+- any one palette file of the game;
+- a draft: a `.palette` file beside the picture that the game does not have
+  (or any, by path: `--seen "palette review/x/try.palette"`). A draft picture
+  whose own `palette` line names a draft beside it opens through that draft;
+  one whose own palette is found nowhere is shown in the default and says so,
+  and `sprite png` with no `--seen` refuses it (exit 1, nothing written).
+  Paths on screen are from the working folder, never from the home folder.
+
+A light whose every line has a `when=` is offered first as it opens (no
+flag set), then line by line; a line that a later plain line always
+overrides is marked "never shown". The keys are in each editor's footer:
+`V` asks, `shift+V` steps to the next choice. The button names the palette
+first, then where it is from (`seen: dusk  (veranda night, when=lamps_lit)`),
+and the chooser shows each choice's sixteen with their slot and EGA numbers.
+Seen through anything but the card's own sixteen, each bEGA swatch carries
+its slot number, since two slots may show one colour.
+
+A character is offered first the rooms that draw it (`obj ... char=<name>`),
+and `shift+V` steps to the next choice, so a person can be walked through
+every room they visit. **A person is shown through the room's palette only:
+the game's people tint for a light is game code and is not applied** (the
+button says so when a person is seen in a light other than day), so a figure
+at night is the right colours, not the right darkness.
+
+The game around the picture is read when it opens: every `.palette` and
+`.scene` under its assets folder, the rooms with no art. That folder is the
+`assets` folder in the picture's path; else the first folder above it (up to
+ten) that holds an `assets` folder, so a picture in `<game>/review/x/` sees
+the game's rooms; else the one `--game <folder>` names (a game's folder, or
+its `assets`; a folder that is not there exits 1). A palette's size comes from one place,
+`pixel.game_palette_slots`, the engine's sixteen today. A room's palettes are listed with `room_palette_lines` and the one it
+opens in is chosen with `room_palette`, so nart and the game cannot disagree
+about a borrowed light. The choice is a way of looking and is not saved: a
+picture holds slots.
+
+```sh
+nart mygame/assets/characters/ada.char --seen "veranda night"     # the room as it opens at night
+nart mygame/assets/characters/ada.char --seen "veranda night 2"   # its second night line
+nart mygame/assets/sprites/lamp.sprite --seen "palette dusk"      # one palette
+nart mygame/review/x/lamp.sprite --game mygame --seen "palette dusk"
+```
+
+`--seen "<room> <light>"` with no line is the room as `room_palette` opens it,
+no flag set: its last plain line, or the default when every line of that light
+has a `when=`. `--seen` naming nothing there exits 1, so a shot cannot quietly
+show the default instead; given with a `.cut` or a `.palette` it exits 1 too.
+
+**For an agent: look, hidden.** `just art` opens a window; an agent never
+does. The line to copy:
+
+```sh
+NENGINE_HIDDEN=1 ./nart <file> --seen "<room> <light>" --shot out.png
+./nart sprite png <file.sprite> out.png 4 --seen "<room> <light>"
+./nart character png <file.char> out.png 4 --seen "<room> <light>"
+```
+
+`sprite png` and `character png` need no window and go through the same
+choice (its own palette, else the default, else `--seen`'s), and say which.
+
+**The palette editor.** `nart dusk.palette` opens one: the sixteen slots down
+the left, each with its colour, its EGA number and a box for what it is for;
+the card's sixty-four to the right, where one click gives the chosen slot that
+colour (left and right step through them); and every two slots dithered half
+and half, the tones the sixteen make between them. Saving writes the file
+through `palette_file_text`, so its comments stay where they were, and only
+when what it writes reads back through `parse_palette_file` as exactly this
+palette: a palette the game would refuse is never saved. A file that does not
+read opens as its problem, not as a palette to overwrite.
+
+**Legends in slots.** A legend may name a slot by its number, `pal X 6`, or by
+its colour, `pal X 170,85,0,255`; the engine reads both as slot 6. A picture
+that names any slot by number is written back with every slot colour as its
+number; one written in RGBA stays in RGBA until `nart convert`. A new picture
+in bEGA is written in slots. Since a picture in slots shows no colour, `nart
+dither` and `nart ramp` take a slot's number as well as hex (`nart dither
+lamp.sprite 14 6 0.5`). A save through nart keeps the picture's comments where
+they stood.
+
+| Command | What it does |
+| --- | --- |
+| `nart palette new <file.palette> [from.palette]` | a palette: the card's own sixteen, the slots not yet named (a name says what a slot is for in the game), or a copy of another under the new name |
+| `nart palette check [--slots] <file>...` | a `.palette` read as the game reads it (every slot once, numbers 0-63, its name its file's); or a picture's legends (each a slot in range, or transparent; a picture with pixels and no legend is a fault) and its `palette` line (one name, with a file under the game's assets, or a draft `.palette` beside a picture outside them: "a draft beside it: the game has no such palette yet"). With `--slots`, legends still written as RGBA are a fault too, one line a picture ("16 legend(s) are slots written as RGBA, first at line 9"): the gate once a game is converted. One line a file; exit 1 on any fault, with its line |
+| `nart convert [--dry] [--follow] <file>...` | a picture's RGBA legends written as slots, and nothing else in the file touched. Refused, the file untouched, when a colour is not one of the sixteen (the line, the key and the colour are named), when the result would not load as the same picture, pixel for pixel, or when the path is a link (in a linked scratch copy it would write the live game's file; `--follow` writes through it) |
+| `nart palette sheet <room> [out.png] [--scale N] [--with <char>,...] [--flags <flag>,...] [--try <light>=<file.palette>]` | one picture of the room in each light it has (painted, or given a `palette` line), through each of that light's palettes: the painting, the sprite objects whose `when=` holds with the row's flags (and `--flags`) set, back to front as the room draws them, and its people beside it, each on the sheet's ground and on a strip of the room at its floor, names under them. `--with` adds a person, `--try` a row through a draft palette. Each row's line says how many sprite objects wait on a flag that row has not set, and a last line names those flags (`flags this room's objects wait on, set in no row: lamps_lit (give --flags)`). A room is found by its name under the working folder's games, else in the game the working folder is in; a room's name found in two games is refused: name its `.scene`, or give `--game` |
+| `nart dither <file> <from> <with> <ratio>` / `nart ramp <file> <name> <colour>...` | a colour is a slot's number (0-15) or six-digit hex |
+
+```sh
+just art palette check mygame/assets/palettes/*.palette
+just art convert --dry mygame/assets/characters/ada.char
+just art palette sheet veranda veranda_palettes.png
+```
+
+The sheet's people are each character the room names (and `--with`),
+standing (`front`), through the row's palette: the game's own people tint for
+a light is game code and is not applied, and the sheet's last line says so.
+Flags a game sets for its own lights (a `when=night` of the game's) are not
+known to the sheet: give them with `--flags`.
 
 ## The browser
 
@@ -412,7 +528,7 @@ just art character info        assets/characters/moore.char    # marks the extra
 everything about whatever is selected in a panel on the right.
 
 **It holds the file's lines, not a parse of them** (`nscene/doc.odin`). These
-rooms are as much notes as numbers — `admin.scene` has sixty-five lines of
+rooms are as much notes as numbers — a room may have sixty lines of
 comment saying why each thing is where it is — and the engine's own writer
 (`scene_text`) writes a room back from what the game needs: comments gone,
 every `text` moved under its object, every trigger at the bottom, a field it
@@ -429,12 +545,12 @@ the comments too.
 **It loads only what the room shows** (`assetcache/art.odin`, which the
 cutscene editor shares). It used to load the game's whole assets folder to
 open one room — every sprite, character and backdrop in every light, six
-hundred megabytes for the office — so it could draw the dozen a room names and
+hundred megabytes for the largest room — so it could draw the dozen a room names and
 show the rest on a shelf down the side. Now an index of the assets folder's
 *names* is read once (file names and the first line of each file, no pixels),
 and a picture is loaded the first time the room draws it and let go when
 nothing has drawn it since the room last changed: an object given another
-sprite, another light chosen, the editor closed. The office opens in about 85
+sprite, another light chosen, the editor closed. The largest room opens in about 85
 MB. `NSCENE_TRACE=1` prints every load and unload.
 
 The strip over the room:
@@ -448,7 +564,7 @@ The strip over the room:
 **The room as these flags have it** (`assetcache/flags.odin`, which the
 cutscene editor's stage shares). One room file
 covers five acts, each of its people and things a line with a `when=`, and
-drawn all at once the office is five people standing on one spot. With nothing
+drawn all at once a busy room is five people standing on one spot. With nothing
 selected, the room's panel has *show the room as these flags have it*: **off**,
 **dim** or **hide**, and a chip for every flag the room's conditions name, lit
 when it is on. Everything whose `when=` does not hold under those flags —
@@ -463,8 +579,8 @@ There is no shelf of art. **Choosing art is going to look for it**:
 **Backdrop...** in the room's panel, **Sprite...** and **Character...** in an
 object's, open the file browser as a question (`ui/pick.odin`, above), starting
 where the current one is or in the room's own folder. The backdrop question
-lists only sprites the size of a room. Choose `admin.night` and the room gets
-`bg admin`, worn at night as painted. A new room asks for its backdrop as it
+lists only sprites the size of a room. Choose `veranda.night` and the room gets
+`bg veranda`, worn at night as painted. A new room asks for its backdrop as it
 opens.
 
 **Sounds and rooms are chosen the same way.** Every field that names one of
@@ -749,13 +865,13 @@ hand:
 ```text
 cut arrival scene=veranda
 cast ada  char=ada  at=240,470 facing=right
-cast heir char=heir at=760,470 facing=left
+cast aunt char=aunt at=760,470 facing=left
 
 0.00 ada  walk_to 480,470
-2.20 heir face left
-2.60 heir say You're the agency girl.
-4.40 ada  think He knows my name already.
-5.00 line A1.VR.HEIR 2-4
+2.20 aunt face left
+2.60 aunt say You're the new girl.
+4.40 ada  think She knows my name already.
+5.00 line A1.VR.AUNT 2-4
 6.00 camera shake 0.40
 8.00 end
 ```
@@ -792,7 +908,10 @@ the left-hand column and know what happens when.
 | `assetcache/room.odin` | A room at a glance — backdrop and marks — for the browser and for a question asking for a room |
 | `assetcache/sound.odin` | A sound's waveform and a play button, for nsound's browser and for a question asking for a sound |
 | `assetcache/flags.odin` | A room as a set of flags has it: whether a `when=` holds, by the engine's reading, for nscene and the cutscene stage |
-| `nart/main.odin` | The `nart` binary: its commands, and which of the four editors to open |
+| `nart/main.odin` | The `nart` binary: its commands, and which editor to open |
+| `nart/palettes.odin` | `nart palette new`, `check` and `sheet`, and `nart convert` |
+| `nart/palette/` | The palette editor, and what the browser says about a `.palette` |
+| `pixel/seen.odin` | What a picture is seen through: the game's palettes and rooms beside it, the choice, `--seen` |
 | `nart/sprite/` | The sprite editor, and what the browser says about a `.sprite` |
 | `nart/background/` | The backdrop editor, and the room overlay it draws |
 | `nart/character/` | The character editor |

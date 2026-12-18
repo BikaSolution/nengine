@@ -649,7 +649,7 @@ picked :: proc(e: ^Scene_Editor, asking, path: string, status: ^ui.Status) {
 	}
 	name = strings.clone(name, context.temp_allocator)
 	// A light's own painting is chosen as the thing itself: pick
-	// admin.night and the room gets `bg admin`, worn at night as painted.
+	// study.night and the room gets `bg study`, worn at night as painted.
 	for suffix in ne.LIGHT_SUFFIX do if suffix != "" && strings.has_suffix(name, suffix) do name = name[:len(name) - len(suffix)]
 
 	switch asking {

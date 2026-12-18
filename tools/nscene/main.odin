@@ -208,7 +208,7 @@ scene_blank :: proc(path, name: string, opts: []int) -> bool {
 }
 
 // A scene sits in assets/scenes/, or in a folder of its own inside it
-// (assets/scenes/banda/banda.scene); its sprites sit in assets/sprites/ or
+// (assets/scenes/porch/porch.scene); its sprites sit in assets/sprites/ or
 // beside it. Given one, find the assets folder they have in common.
 asset_dir_for :: proc(path: string) -> string {
 	dir := "assets"
@@ -238,7 +238,7 @@ scene_cmd :: proc(args: []string) -> bool {
 	defer doc_destroy(&d)
 	if !doc_load(&d, path) do return ui.fail("scene: could not read %v", path)
 
-	// `lamp`, or `elena#3` for the third object of that name.
+	// `lamp`, or `agnes#3` for the third object of that name.
 	find_object :: proc(d: ^Doc, spec: string) -> int {
 		name, nth := spec, 1
 		if hash := strings.index_byte(spec, '#'); hash > 0 {

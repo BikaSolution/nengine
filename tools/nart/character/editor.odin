@@ -80,8 +80,11 @@ open :: proc(e: ^Editor, path: string) -> bool {
 	} else {
 		e.ch = ne.character_new(px.asset_base(path))
 		e.ch.mode = px.DEFAULT_MODE
+		e.ch.slot_legends = e.ch.mode == .BEGA
 		e.dirty = true
 	}
+	// Seen through the rooms that name it first (`char=<file name>`).
+	px.canvas_seen_open(&e.canvas, path, "", px.asset_base(path))
 	// Every character has the standard poses, even if they're still blank —
 	// you can't draw a pose that isn't in the list.
 	for name in ne.CHAR_PARTS {
@@ -120,6 +123,8 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 	case .Discard: return false
 	case .None:
 	}
+	// What the picture is seen through, asked for: it takes the window.
+	if px.seen_step(&e.canvas.seen, status) do return true
 	screen := [2]f32{f32(rl.GetScreenWidth()), f32(rl.GetScreenHeight())}
 	body_h := screen.y - 40 - ui.footer_h(KEYS) // the header above, and the keys below
 	parts_w := ui.split("nart.parts", PARTS_W, 40, body_h, 120, max(screen.x * 0.4, 120))
@@ -177,6 +182,7 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 		}
 		if ui.key_pressed(.G) do e.canvas.grid = !e.canvas.grid
 		px.canvas_brush_keys(&e.canvas, &part.data, status)
+		px.canvas_seen_keys(&e.canvas, status)
 		if ui.key_pressed(.P) do e.playing = !e.playing
 		// Up and down walk the list as it is shown — the ten, then the extras —
 		// rather than the order the file happens to hold them in.
@@ -200,6 +206,7 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 			char_mark(e)
 			if ui.shift_down() {
 				if px.canvas_remove_frame(&part.data, e.frame) {
+					ne.notes_frame_removed(&e.ch.notes, fmt.tprintf("frame %v ", part.name), int(e.frame))
 					e.frame = min(e.frame, part.data.frames - 1)
 					e.dirty, e.preview.stale, e.canvas.stale = true, true, true
 				}
@@ -223,9 +230,12 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 
 	ui.panel({0, 0, screen.x, 40})
 	leaving := ui.back_button() && ui.leave_request(e.dirty, ui.file_of(e.path))
-	ui.label(ui.BACK_W, 11, fmt.tprintf("%v  -  %v  %vx%v  frame %v/%v%v", e.ch.name, part.name,
-		part.data.w, part.data.h, e.frame + 1, part.data.frames, "  *" if e.dirty else ""))
-	ui.label(ui.BACK_W, 26, px.canvas_mode_line(&part.data), ui.DIM, ui.SMALL)
+	title := fmt.tprintf("%v  -  %v  %vx%v  frame %v/%v%v", e.ch.name, part.name,
+		part.data.w, part.data.h, e.frame + 1, part.data.frames, "  *" if e.dirty else "")
+	mode_line := px.canvas_mode_line(&part.data)
+	ui.label(ui.BACK_W, 11, title)
+	ui.label(ui.BACK_W, 26, mode_line, ui.DIM, ui.SMALL)
+	px.canvas_seen_bar(&e.canvas, side_x, f32(ui.BACK_W + max(ui.measure(title), ui.measure(mode_line, ui.SMALL))))
 
 	draw_parts_list(e, parts)
 	draw_char_side(e, side, part)
@@ -619,11 +629,11 @@ draw_char_side :: proc(e: ^Editor, r: rl.Rectangle, part: ^ne.Character_Part) {
 	e.preview.stale = true // the art changes under it; it's a small sheet
 	shown := e.frame
 	if e.playing && part.fps > 0 do shown, _ = ne.anim_frame(f32(ui.now()), part.fps, part.data.frames, part.data.holds[:])
-	px.preview_frame(&e.preview, &part.data, shown, {x, y}, 3)
+	px.preview_frame(&e.preview, &part.data, px.seen_palette(&e.canvas.seen), shown, {x, y}, 3)
 	y += f32(part.data.h) * 3 + 14
 
 	ui.label(i32(x), i32(y), "every frame", ui.DIM, ui.SMALL)
-	px.preview_draw(&e.preview, &part.data, {x, y + 18}, 1)
+	px.preview_draw(&e.preview, &part.data, px.seen_palette(&e.canvas.seen), {x, y + 18}, 1)
 }
 
 
@@ -645,6 +655,7 @@ resize_part :: proc(e: ^Editor, part: ^ne.Character_Part, want_w, want_h: i32) {
 write_blank :: proc(path, name: string, mode := px.DEFAULT_MODE) -> bool {
 	c := ne.character_new(name)
 	c.mode = mode
+	c.slot_legends = mode == .BEGA // drawn in slots: see px.new_data
 	defer ne.character_destroy(&c)
 	for part in ne.CHAR_PARTS {
 		frames: i32 = 1
@@ -661,4 +672,4 @@ write_blank :: proc(path, name: string, mode := px.DEFAULT_MODE) -> bool {
 
 // The footer: this editor's keys, then the brush's, which every painting
 // editor shares (px.BRUSH_KEYS).
-KEYS :: "LMB paint  RMB erase  ^C ^V  ^Z undo  up/down pose  [ ] frame  N +frame  A new pose  D copy  R rename  Del remove  P play  ^S save  Esc ^B files  " + px.BRUSH_KEYS
+KEYS :: "LMB paint  RMB erase  ^C ^V  ^Z undo  up/down pose  [ ] frame  N +frame  A new pose  D copy  R rename  Del remove  P play  ^S save  Esc ^B files  " + px.BRUSH_KEYS + "  " + px.SEEN_KEYS

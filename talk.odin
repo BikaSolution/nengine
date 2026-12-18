@@ -16,7 +16,7 @@ import "core:strings"
 //     margaret: He arranged things. That was his gift.
 //
 //     ask moore kink,fence,gap when=saw_kink tick action=moore_on_the_kink
-//     ada: Forty yards behind the fuel store were re-hung uphill after the rains.
+//     ada: Forty yards behind the wood store were re-hung uphill after the rains.
 //     moore: (very long pause) Aye.
 //     (He does not put the rifle down.)
 //

@@ -10,7 +10,7 @@ import "core:strings"
 //
 //     ### A2.GT.SPEECH · Moore states the impossibility
 //     > when: act2 16:00  needs: —  gives: F1  once  [the case hangs on this]
-//     MOORE: Before anyone unpacks. Two gates. Main gate, pool gate.
+//     MOORE: Before anyone unpacks. Two gates. Front gate, garden gate.
 //     (He shows it. He does not hand it over.)
 //     ADA: (writing) Two gates, one key.
 //     [sets: heard_the_fence]
@@ -318,7 +318,7 @@ node_sets :: proc(note: string) -> []string {
 //
 //     — PERCY: Cut the wire.                      a bullet: one of a list
 //     — **Early (to 00:30):** PERCY: Ask me in the morning.   tagged "early"
-//     [open] ELENA: Elena Vale. Nine years.        tagged "open"
+//     [open] AGNES: Agnes Vale. Nine years.        tagged "open"
 //     — PICKETT: *May.* · LUCY: *When Norm's leave came through.*   two lines
 //     — Act II: someone walking the fence line.    a tagged stage direction
 //
@@ -343,7 +343,7 @@ node_items :: proc(w: ^World, s: string) -> []Node_Item {
 		}
 	}
 	tag := ""
-	// [open] ELENA: ...
+	// [open] AGNES: ...
 	if strings.has_prefix(rest, "[") {
 		if close := strings.index_byte(rest, ']'); close > 0 {
 			inner := strings.trim_space(rest[1:close])
@@ -387,7 +387,7 @@ bullet_label :: proc(s: string) -> (label, rest: string, ok: bool) {
 		raw = strings.trim_right(strings.trim_space(body[2:2 + end]), ":")
 		after = body[2 + end + 2:]
 		if !strings.has_suffix(strings.trim_space(body[2:2 + end]), ":") {
-			// **Elena**, if earned: ADA: ... : bold, then the label's colon after it.
+			// **Agnes**, if earned: ADA: ... : bold, then the label's colon after it.
 			// The condition after the bold may run as long as it likes
 			// ("**Lucy**, if Ada went out to Billy at one and ...:"), but if
 			// the colon closes a speaker's name it was a line, not a label:

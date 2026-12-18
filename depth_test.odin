@@ -35,14 +35,14 @@ order :: proc(items: []Item) -> []string {
 @(test)
 lower_feet_are_drawn_later_so_they_are_in_front :: proc(t: ^testing.T) {
 	// She walks up the room, behind the table.
-	behind := [?]Item{{.Normal, 470, 0, "table"}, {.Normal, 430, 1, "elena"}}
-	testing.expect_value(t, order(behind[:])[0], "elena")
+	behind := [?]Item{{.Normal, 470, 0, "table"}, {.Normal, 430, 1, "agnes"}}
+	testing.expect_value(t, order(behind[:])[0], "agnes")
 	testing.expect_value(t, order(behind[:])[1], "table") // drawn last, so in front
 
 	// She walks down the room, in front of it.
-	front := [?]Item{{.Normal, 470, 0, "table"}, {.Normal, 500, 1, "elena"}}
+	front := [?]Item{{.Normal, 470, 0, "table"}, {.Normal, 500, 1, "agnes"}}
 	testing.expect_value(t, order(front[:])[0], "table")
-	testing.expect_value(t, order(front[:])[1], "elena")
+	testing.expect_value(t, order(front[:])[1], "agnes")
 }
 
 @(test)
@@ -50,14 +50,14 @@ a_rug_is_never_in_front_and_a_bush_always_is :: proc(t: ^testing.T) {
 	// The rug's feet are far down the room, so by feet alone it would be
 	// drawn over somebody standing on it. It is scenery, not furniture.
 	items := [?]Item {
-		{.Normal, 400, 0, "elena"},
+		{.Normal, 400, 0, "agnes"},
 		{.Back, 600, 1, "rug"},
 		{.Front, 300, 2, "bush"},
 		{.Normal, 470, 3, "table"},
 	}
 	got := order(items[:])
 	testing.expect_value(t, got[0], "rug")
-	testing.expect_value(t, got[1], "elena")
+	testing.expect_value(t, got[1], "agnes")
 	testing.expect_value(t, got[2], "table")
 	testing.expect_value(t, got[3], "bush") // in front of everything, always
 }
@@ -80,8 +80,8 @@ base_moves_the_line_a_thing_stands_on_without_moving_the_thing :: proc(t: ^testi
 	sign := Object{pos = {200, 300}, base = 180}
 	testing.expect_value(t, sign.pos.y + sign.base, f32(480))
 
-	items := [?]Item{{.Normal, sign.pos.y + sign.base, 0, "sign"}, {.Normal, 450, 1, "elena"}}
-	testing.expect_value(t, order(items[:])[0], "elena") // she is further back
+	items := [?]Item{{.Normal, sign.pos.y + sign.base, 0, "sign"}, {.Normal, 450, 1, "agnes"}}
+	testing.expect_value(t, order(items[:])[0], "agnes") // she is further back
 	testing.expect_value(t, order(items[:])[1], "sign")
 }
 
@@ -90,12 +90,12 @@ a_person_sorts_by_where_they_have_walked_to :: proc(t: ^testing.T) {
 	// The reason none of this needs telling about movement: a walking
 	// object's pos is copied from its actor every frame, and pos is the sort
 	// key. Walking past the table is all it takes.
-	s, ok := parse_scene(`scene banda
+	s, ok := parse_scene(`scene porch
 walk 0,0 640,0 640,640 0,640
 obj table pos=300,470
-obj elena pos=300,400 char=elena speed=200
-routine elena loop
-step elena walk_to 300,560
+obj agnes pos=300,400 char=agnes speed=200
+routine agnes loop
+step agnes walk_to 300,560
 `, nil)
 	testing.expect(t, ok)
 	w: World
@@ -114,15 +114,15 @@ step elena walk_to 300,560
 		clear_flags(&w)
 	}
 
-	elena := object_here(&w.scenes[0], "elena")
+	agnes := object_here(&w.scenes[0], "agnes")
 	table := object_here(&w.scenes[0], "table")
-	testing.expect(t, elena.pos.y < table.pos.y, "she starts behind it")
+	testing.expect(t, agnes.pos.y < table.pos.y, "she starts behind it")
 
 	for _ in 0 ..< 120 {
 		w.time += 1.0 / 60
 		update_people(&w, &w.scenes[0], 1.0 / 60)
 	}
-	testing.expect(t, elena.pos.y > table.pos.y, "and has walked out in front of it")
+	testing.expect(t, agnes.pos.y > table.pos.y, "and has walked out in front of it")
 }
 
 @(test)
@@ -158,7 +158,7 @@ an_object_that_spans_depth_is_split_into_two :: proc(t: ^testing.T) {
 	// the description and the verbs, and a second carries the near half of
 	// the picture and nothing else. The player types BAR and finds the bar,
 	// because the front half is not a word anybody knows.
-	s, ok := parse_scene(`scene banda
+	s, ok := parse_scene(`scene porch
 obj bar pos=300,400 sprite=bar_back
 text bar Zinc, and a great deal of polishing.
 on bar look Somebody has been at it with a cloth.

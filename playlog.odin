@@ -16,7 +16,7 @@ import "core:strings"
 //
 //   time      the story clock when it was typed (HH:MM), or the play clock
 //             (+M:SS) in a game without one
-//   room      the scene and where she stood, `tent_row (50,612)`; `room>host`
+//   room      the scene and where she stood, `backyard (50,612)`; `room>host`
 //             while riding, `room@aperture` at a peep
 //   status    World.on_status, or the light and what she carries
 //   input     exactly as typed

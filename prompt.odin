@@ -240,8 +240,8 @@ do_object_command :: proc(w: ^World, scene: ^Scene, cmd: Command) -> bool {
 }
 
 // Says an interaction's words and runs its procedure. The procedure can read
-// the command that brought it there in World.cmd: ASK ELENA ABOUT THE TELEPHONE
-// lands on Elena's `talk_to`-style action with "telephone" in cmd.noun2.
+// the command that brought it there in World.cmd: ASK AGNES ABOUT THE TELEPHONE
+// lands on Agnes's `talk_to`-style action with "telephone" in cmd.noun2.
 @(private)
 run_interaction :: proc(w: ^World, o: ^Object, it: ^Interaction, cmd: Command = {}) {
 	if it.text != "" do say(w, it.text)

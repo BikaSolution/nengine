@@ -3,7 +3,7 @@ package nengine
 import "core:testing"
 
 @(private = "file")
-boss := Speaker{name = "Mrs P", portrait = {texture = {id = 1}, frame_w = 10, frame_h = 10, frames = 1}}
+boss := Speaker{name = "Mrs K", portrait = {texture = {id = 1}, frame_w = 10, frame_h = 10, frames = 1}}
 @(private = "file")
 two_shot := Sprite{texture = {id = 1}, frame_w = 1024, frame_h = 640, frames = 3}
 
@@ -34,7 +34,7 @@ a_close_up_is_up_only_while_its_line_is :: proc(t: ^testing.T) {
 	testing.expect_value(t, frame, 2)
 	// Her face is the picture, so the box names her instead.
 	testing.expect(t, w.message_who == nil)
-	testing.expect_value(t, message(&w), "Mrs P: Don't break it.")
+	testing.expect_value(t, message(&w), "Mrs K: Don't break it.")
 
 	advance_conversation(&w)
 	_, _, up = conversation_shot(&w)

@@ -26,9 +26,9 @@ import "core:strings"
 // stays in game code, matched up by name afterwards. See scene_bind_trigger.
 
 // Half the standard verbs are two words — "talk to", "look at", "turn on" —
-// and a line like `on elena talk to Evening.` gives no way to tell where the
+// and a line like `on agnes talk to Evening.` gives no way to tell where the
 // verb stops and the sentence starts. So a verb is written as one word with
-// underscores for the spaces: `on elena talk_to Evening.` It is ugly for
+// underscores for the spaces: `on agnes talk_to Evening.` It is ugly for
 // about a second and unambiguous forever.
 @(private = "file")
 verb_phrase :: proc(word: string) -> string {
@@ -99,7 +99,7 @@ parse_scene :: proc(text: string, assets: ^Assets) -> (s: Scene, ok: bool) {
 			if len(l.words) == 0 do continue
 			s.background_name = strings.clone(l.words[0])
 			// And the same in every light it was painted in (light.odin):
-			// `pool_deck.night` beside `pool_deck`.
+			// `pond_bank.night` beside `pond_bank`.
 			if assets != nil {
 				for light in Light {
 					key := strings.concatenate({l.words[0], LIGHT_SUFFIX[light]}, context.temp_allocator)
@@ -275,7 +275,7 @@ parse_scene :: proc(text: string, assets: ^Assets) -> (s: Scene, ok: bool) {
 				o.description = strings.clone(line_rest(raw, 2))
 			}
 
-		case "routine": // `routine elena loop` — how the person's steps repeat
+		case "routine": // `routine agnes loop` — how the person's steps repeat
 			if len(l.words) == 0 do continue
 			if o := latest_object(&s, l.words[0]); o != nil {
 				for word in l.words[1:] do if word == "loop" do o.routine.loop = true
@@ -319,14 +319,14 @@ parse_scene :: proc(text: string, assets: ^Assets) -> (s: Scene, ok: bool) {
 				gate   = clone_field(l, "gate"),
 			}
 			e.closed_file = e.closed
-			// `to=admin` names the room; `to=2` is an index into the world's
+			// `to=study` names the room; `to=2` is an index into the world's
 			// scenes. By name is the one to write: an index makes the order the
 			// game loads its rooms in load-bearing, and inserting a room then
 			// quietly re-points every exit after it. A name is kept here and
 			// turned into an index by resolve_exits once every room is loaded.
 			//
 			// This used to say "resolved by name below" and there was nothing
-			// below: `to=admin` parsed as 0 and dropped the player in the first
+			// below: `to=study` parsed as 0 and dropped the player in the first
 			// room, without a word.
 			if raw_to, has := field(l, "to"); has {
 				if n, is_number := strconv.parse_int(raw_to); is_number {
@@ -360,7 +360,7 @@ parse_scene :: proc(text: string, assets: ^Assets) -> (s: Scene, ok: bool) {
 			}
 
 		case "side":
-			// `side north to=inside_path span=384,640 gate=g2 when=... name=path
+			// `side north to=garden_path span=384,640 gate=g2 when=... name=path
 			// arrive=x,y`: a border walked straight across. See side.odin.
 			if len(l.words) == 0 do continue
 			d, is_dir := compass_of(l.words[0])
@@ -577,7 +577,7 @@ scene_text :: proc(s: ^Scene, allocator := context.temp_allocator) -> string {
 
 	for e in s.exits {
 		// Written back the way it was read: a name stays a name, so the room
-		// editor saving a file cannot turn `to=admin` into `to=2`.
+		// editor saving a file cannot turn `to=study` into `to=2`.
 		to := e.to_name if e.to_name != "" else fmt.tprintf("%v", e.to)
 		fmt.sbprintf(&b, "exit %v area=%v,%v,%v,%v to=%v arrive=%v,%v", e.name,
 			e.area.x, e.area.y, e.area.width, e.area.height, to, e.arrive.x, e.arrive.y)
@@ -638,7 +638,7 @@ scene_text :: proc(s: ^Scene, allocator := context.temp_allocator) -> string {
 // those are otherwise silent: the first is a black screen, the second drops
 // the player somewhere else.
 // A room may sit in a folder of its own, with its paintings and the sprites
-// only it uses — `scenes/banda/banda.scene` — or loose in `dir`. The folder is
+// only it uses — `scenes/porch/porch.scene` — or loose in `dir`. The folder is
 // tried first. (The asset loader reads folders inside folders, and a file is
 // known by its own name wherever it sits, so nothing else needs telling.)
 load_scenes :: proc(w: ^World, dir: string, names: []string, assets: ^Assets) -> (problem: string, ok: bool) {

@@ -393,7 +393,7 @@ a_long_walk_arrives_where_it_says :: proc(t: ^testing.T) {
 	testing.expect_value(t, here(&w), "sw")
 	testing.expect_value(t, w.player.pos, [2]f32{300, 150})
 	// The arrow key that set out is spent on the walk: she stands where it
-	// says, and does not walk on west off it (T4.7, the SW corner into the donga).
+	// says, and does not walk on west off it (T4.7, the SW corner into the gully).
 	testing.expect_value(t, w.player.heading, [2]f32{0, 0})
 }
 
@@ -518,26 +518,26 @@ or_in_conditions :: proc(t: ^testing.T) {
 // x 384..640. Partners' spans are equal, so she arrives at the same y, or x.
 @(test)
 a_real_template_crosses_at_the_same_place :: proc(t: ^testing.T) {
-	w := world_of(t, `scene kitchen_yard
+	w := world_of(t, `scene dairy_yard
 walk 0,384 1024,384 1024,624 0,624
-side east to=fire_pit span=400,608
-`, `scene fire_pit
+side east to=fireside span=400,608
+`, `scene fireside
 walk 0,384 1024,384 1024,624 0,624
-side west to=kitchen_yard span=400,608
-side north to=inside_path span=384,640
-`, `scene inside_path
+side west to=dairy_yard span=400,608
+side north to=garden_path span=384,640
+`, `scene garden_path
 walk 0,384 1024,384 1024,624 0,624
-side south to=fire_pit span=384,640
+side south to=fireside span=384,640
 `)
 	defer destroy_world(&w)
 	w.player.pos = {1000, 500}
 	arrow(&w, {1, 0})
-	testing.expect_value(t, here(&w), "fire_pit")
+	testing.expect_value(t, here(&w), "fireside")
 	testing.expect(t, near_to(w.player.pos, {25, 500}))
 	w.player.heading = {}
 	w.player.pos = {500, 400}
 	arrow(&w, {0, -1})
-	testing.expect_value(t, here(&w), "inside_path")
+	testing.expect_value(t, here(&w), "garden_path")
 	testing.expect(t, near_to(w.player.pos, {500, 598}), "a step in from the front line, the same x")
 }
 

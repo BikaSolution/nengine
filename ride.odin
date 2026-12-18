@@ -20,8 +20,8 @@ import rl "vendor:raylib"
 //     }
 //
 //     STOAT_LOOKS := [?]ne.Glance{
-//         {look = "beam", room = "tent_row", at = {520, 300}, secs = 3, line = "Along the beam."},
-//         {look = "moth", room = "tent_row", at = {700, 250}, secs = 4},
+//         {look = "beam", room = "backyard", at = {520, 300}, secs = 3, line = "Along the beam."},
+//         {look = "moth", room = "backyard", at = {700, 250}, secs = 4},
 //     }
 //
 // What the engine does: checks the host is here and awake, records where the

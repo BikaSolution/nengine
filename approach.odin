@@ -6,7 +6,7 @@ import "core:fmt"
 //
 // OPEN DOOR from across the room does not open the door from across the room.
 // The player walks to the door — to the spot in front of it the scene names —
-// turns to face it, and *then* the door is opened. TALK TO ELENA walks over to
+// turns to face it, and *then* the door is opened. TALK TO AGNES walks over to
 // stand beside her first, wherever she has got to. LOOK does not walk: you can
 // see a thing from where you are.
 //
@@ -104,7 +104,7 @@ approach_command :: proc(w: ^World, scene: ^Scene, cmd: Command) -> (held: bool)
 	go := cmd.verb == "go"
 
 	// UNLOCK DOOR WITH KEY walks to the door; GIVE PLATE TO CAT, where the
-	// plate is in a pocket, walks to the cat. ASK ELENA ABOUT THE PHOTOGRAPH
+	// plate is in a pocket, walks to the cat. ASK AGNES ABOUT THE PHOTOGRAPH
 	// walks nowhere near the photograph: after "about" it is a topic.
 	o := object_here(scene, cmd.noun)
 	if o == nil && cmd.noun2 != "" && cmd.prep != "about" do o = object_here(scene, cmd.noun2)
