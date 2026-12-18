@@ -63,7 +63,7 @@ def draw_front(cw, ch, crown, h, neck_share):
 
 
 def draw_profile(cw, ch, crown, h, neck_share):
-    """the profile head facing right; below it a plumb neck behind the jaw (the ear-over-ankle line of
+    """the profile head facing right; below it a plumb neck behind the jaw (head balanced over the neck, as on
     every approved figure) and the chest's start. The upper back sits under the back of the skull and
     the chest is 0.9 of the head's depth (approved figures, measured: 13/15, 14/15); how fast they come
     out below the pit is a block-in, placed by eye: refine it for the person."""

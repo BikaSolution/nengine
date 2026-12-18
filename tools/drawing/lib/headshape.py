@@ -84,6 +84,8 @@ def profile(h):
             back = -ear_back + ((chin_depth - half) - (-ear_back)) * k
         if L['nose base'] - max(1, round(t / 3)) <= y < L['nose base']:
             front_ = half + max(1, round(h / 16))         # a small nose, 1-2 px proud (house rule)
+        if y <= eye:                                      # the crown row is 2 px, as in the front view,
+            back, front_ = max(1.0, back), max(1.0, front_)   # so both views start on the same row
         out.append((back, front_))
     ear = {'rows': (L['brow'], L['nose base']), 'front': ear_front, 'back': ear_back}
     return out, ear, L, t

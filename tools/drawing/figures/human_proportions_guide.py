@@ -31,7 +31,9 @@ The method (measured, not guessed):
   to make someone look heavy).
 - Hands: real hand length is 0.134 D (men), 0.136 D (women). Approved figures draw men's at real size
   and women's at about 0.75 of real (0.10 D). Never longer than a real hand.
-- The side view: the ear's column over the ankle's (the plumb line of every approved figure); chest,
+- The side view stands upright: head, neck, trunk and ankle centred on one plumb line, the head's depth
+  balanced over the neck (the ear just behind the line). An ear placed on the line pushes the head
+  forward into a slouch (Sam's correction, 18 Dec 2026: two px back at 82 px). Chest,
   waist and buttock depths and foot length are ANSUR II means as fractions of D, scaled by --girth
   (not the foot). The posture's small shifts (chest forward, seat back) are by eye: adjust them.
 - The bust (women; --bust, default base): depth ahead of the waist front 0.031 / 0.046 / 0.062 D
@@ -141,8 +143,8 @@ def mannequin(rows, w, limbs, cw, ch):
 
 
 def mannequin_side(rows, w, limbs, dep, cw, ch):
-    """a plain right-facing mannequin: the ear's column over the ankle's (the plumb line, as on every
-    approved figure); depths from ANSUR II; the trunk centred on the plumb line (an approximation: real
+    """a plain right-facing mannequin, upright (never slouched): head, neck, trunk and ankle on one
+    plumb line, the head's depth centred over the neck; depths from ANSUR II; the trunk centred on the plumb line (an approximation: real
     posture shifts the chest a little forward and the seat back; adjust by eye); a woman's bust built by
     the approved rule (see BUST)."""
     g = [['.'] * cw for _ in range(ch)]
@@ -152,10 +154,12 @@ def mannequin_side(rows, w, limbs, dep, cw, ch):
         for x in range(max(0, xa), min(cw, xb + 1)):
             if 0 <= y < ch:
                 g[y][x] = c
-    # head, centred so the ear's middle stands on the plumb line
+    # head: its depth centred over the neck and the plumb line, so it balances on the neck. (Placing
+    # the ear's middle on the plumb pushed the head about 2 px forward at 82 px, which read as a slouch:
+    # Sam, 18 Dec 2026, "Head should be two pixels back".) The ear then sits just behind the plumb.
     hh = rows['chin'] - rows['crown'] + 1
     pr, ear, L, t = headshape.profile(hh)
-    xc = xp - (ear['front'] + ear['back']) / 2
+    xc = xp
     for i, (back, front) in enumerate(pr):
         band(rows['crown'] + i, round(xc - back), round(xc + front) - 1)
     for y in range(rows['crown'] + ear['rows'][0], rows['crown'] + ear['rows'][1] + 1):
