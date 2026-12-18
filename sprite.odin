@@ -236,12 +236,12 @@ draw_sprite_pro :: proc(s: Sprite, frame: i32, dst: rl.Rectangle, origin: [2]f32
 // The palette map begin_tint asked for, while a camera is on: the shader does
 // it, as the ride shader would have.
 @(private)
-sprite_map_begin :: proc(from, to: ^[16][3]f32) {
+sprite_map_begin :: proc(from, to: ^[PALETTE_SLOTS_MAX][3]f32) {
 	// The `up` shader, and its masked twin (priority.odin), the same.
 	for shader in ([2]rl.Shader{sprite_up_shader(), depth_shader(.Up)}) {
 		a, cell, on := f32(1), f32(WIDTH) / 320, i32(1)
-		rl.SetShaderValueV(shader, rl.GetShaderLocation(shader, "from"), from, .VEC3, 16)
-		rl.SetShaderValueV(shader, rl.GetShaderLocation(shader, "to"), to, .VEC3, 16)
+		rl.SetShaderValueV(shader, rl.GetShaderLocation(shader, "from"), from, .VEC3, PALETTE_SLOTS_MAX)
+		rl.SetShaderValueV(shader, rl.GetShaderLocation(shader, "to"), to, .VEC3, PALETTE_SLOTS_MAX)
 		rl.SetShaderValue(shader, rl.GetShaderLocation(shader, "amount"), &a, .FLOAT)
 		rl.SetShaderValue(shader, rl.GetShaderLocation(shader, "cell"), &cell, .FLOAT)
 		rl.SetShaderValue(shader, rl.GetShaderLocation(shader, "mapped"), &on, .INT)
@@ -318,8 +318,8 @@ uniform float scale;  // canvas pixels per art pixel
 uniform vec4 grid;    // on the backdrop's grid: the canvas pixel the frame starts on, and its art pixel; else 0
 // A tint through a camera (sprite_map_begin), as RIDE_SHADER does it.
 uniform int mapped;
-uniform vec3 from[16];
-uniform vec3 to[16];
+uniform vec3 from[64];
+uniform vec3 to[64];
 uniform float amount;
 uniform float cell;
 out vec4 finalColor;
@@ -372,10 +372,11 @@ void main() {
 	if ((bayer[p.y * 4 + p.x] + 0.5) / 16.0 > amount) discard;
 	int best = 0;
 	float bd = 1e9;
-	for (int i = 0; i < 16; i++) {
+	for (int i = 0; i < 64; i++) {
 		vec3 d = c.rgb - from[i];
 		float dd = dot(d, d);
 		if (dd < bd) { bd = dd; best = i; }
+		if (dd == 0.0) break;
 	}
 	finalColor = vec4(to[best], c.a);
 }`

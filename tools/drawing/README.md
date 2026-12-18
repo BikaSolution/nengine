@@ -21,7 +21,7 @@ run from anywhere.
 | `review/` | `lines_away.py` | Is a figure designed and lit, or only outlined? Prints symmetry and each colour's share and line share; draws each figure beside itself with its 1 px lines removed. | `examples/lines_away.png` (an outlined figure becomes a slab; a planed one keeps its light) |
 | `checks/` | `outline_spikes.py` | Lists and marks spikes, 1-row bumps, 1 px notches and stray specks on a mass's outline (hair above all). Lists only; judge each by eye. | `examples/outline_spikes.png` |
 | `checks/` | `outer_rim.py` | Gives a black mass a 1 px rim one neutral step lighter (dark grey, under the card's own sixteen) on its outer edge, inside boxes you name, so black clothes hold on a black room. With `--palette` the rim is the room's slot nearest that step; give `--palette` once for each room the figure is seen in, and it fails when the rim is not lighter in one. | `examples/outer_rim.png` (before and after, on black) |
-| `lib/` | `charfile.py` | Reads and writes `.char` and `.sprite` files (new ones with slot legends, `pal X 6`) and text grids, renders them to PNG; the sixteen slots, `.palette` files, the usual grounds. A grid spec is `file.char:part`, `file.sprite` or `file.sprite:N` (frame N), or a text grid; any other nengine file is refused. | `examples/compare_sheet_sprite.png` (a two-frame `.sprite`, written with `write_sprite`, frames 0 and 1) |
+| `lib/` | `charfile.py` | Reads and writes `.char` and `.sprite` files (new ones with slot legends, `pal X 6`) and text grids, renders them to PNG; the slots, a game's limits and `.palette` files, the usual grounds. A grid spec is `file.char:part`, `file.sprite` or `file.sprite:N` (frame N), or a text grid; any other nengine file is refused. | `examples/compare_sheet_sprite.png` (a two-frame `.sprite`, written with `write_sprite`, frames 0 and 1) |
 | `lib/` | `headshape.py` | The mannequin head's landmark rows and outline, front and profile, for any head height (used by both figure guides). | |
 
 `examples/make_examples.py` rebuilds every example picture from neutral mannequins and doubles as a
@@ -29,11 +29,17 @@ smoke test: run it after changing any script.
 
 ## Palettes
 
-A picture stores **slots**, each held as one of the sixteen colours in `charfile.SLOTS`, and the screen's
-palette says what each slot shows (nengine's README, "Palettes"). So nothing here assumes the sixteen look
-as stored: every script takes `--palette <file.palette>` (a room's palette, from the game's
-`assets/palettes/`) and shows the slots through it. Without it the slots show as the card's own sixteen,
-which is how they are stored, so every picture above is unchanged.
+A picture stores **slots**, each held as its key in `charfile.SLOTS` (slots 0-15 the sixteen colours, 16-63
+the rest of the card nudged off the EGA grid), and the screen's palette says what each slot shows
+(nengine's README, "Palettes"). How many slots a game has is its `assets/game.limits` (`pixel_limit` 4, 5
+or 6: 16, 32 or 64); `charfile.game_limits` reads it, and a `.palette` is read at its game's size. So
+nothing here assumes the slots look as stored: every script takes `--palette <file.palette>` (a room's
+palette, from the game's `assets/palettes/`) and shows the slots through it. Without it a helper knows no
+game and shows every slot in the card's own colour, which for slots 0-15 is how they are stored, so every
+picture above is unchanged. `charfile.LEGEND` keys all 64 slots as nart does (`F` is slot 16, `K` slot 20),
+and `write_sprite` and `write_char` refuse a slot past its game's. A picture written outside its game (in
+scratch) names the game with `game=<folder>` (its folder or its `assets`, as nart's `--game`); the
+`game_*` helpers take it too.
 
 `--palette` takes a file's **path** (`--palette <game>/assets/palettes/dusk.palette`), where nart's
 `--seen` takes a palette's **name** or a room and a light. To find which palette a room shows in a light,
@@ -43,7 +49,8 @@ which is how they are stored, so every picture above is unchanged.
   grey shows as dark grey, that is the slot it takes (`--check` prints which).
 - `compare_sheet.py` draws each figure through the palette, and the grounds that are slots on the screen
   follow it: `yellow` (the speech box's) and `black` are the slots the palette's slot names call so
-  (`charfile.ground_slot`; under the card's names slots 14 and 0), and `slot:N` is slot N, 0-15.
+  (`charfile.ground_slot`; under the card's names slots 14 and 0), and `slot:N` is slot N, any
+  of the palette's (without `--palette`, any of the card's 64).
   `green`, `sand` and `grey` are judging grounds and stay fixed.
 - `lines_away.py` prints each colour as the palette shows it.
 - The figure guides render their grey mannequins through it.

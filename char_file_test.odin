@@ -13,7 +13,7 @@ import "core:testing"
 a_character_with_extra_poses_survives_a_round_trip :: proc(t: ^testing.T) {
 	c := character_new("moore", 32, 58)
 	defer character_destroy(&c)
-	front := character_add_part(&c, "front")
+	front := character_add_part(&c, "front", PALETTE_SLOTS)
 	append(&front.data.palette, Palette_Entry{'#', {28, 26, 32, 255}})
 	append(&front.data.palette, Palette_Entry{'o', {200, 180, 40, 255}})
 	for y in 0 ..< i32(58) do for x in 0 ..< i32(32) {
@@ -22,7 +22,7 @@ a_character_with_extra_poses_survives_a_round_trip :: proc(t: ^testing.T) {
 
 	// An extra with its own size and its own speed: a pose that sits in a
 	// chair for an hour of play is not the same shape as one that walks.
-	chair := character_add_part(&c, "chair", 2, 1.5)
+	chair := character_add_part(&c, "chair", PALETTE_SLOTS, 2, 1.5)
 	sprite_data_resize(&chair.data, 40, 40)
 	sprite_data_at(&chair.data, 1, 3, 4)^ = 2
 
@@ -45,11 +45,11 @@ a_character_with_extra_poses_survives_a_round_trip :: proc(t: ^testing.T) {
 a_new_pose_starts_in_the_characters_colours :: proc(t: ^testing.T) {
 	c := character_new("agnes")
 	defer character_destroy(&c)
-	front := character_add_part(&c, "front")
+	front := character_add_part(&c, "front", PALETTE_SLOTS)
 	append(&front.data.palette, Palette_Entry{'#', {28, 26, 32, 255}})
 	append(&front.data.palette, Palette_Entry{'o', {200, 180, 40, 255}})
 
-	desk := character_add_part(&c, "desk")
+	desk := character_add_part(&c, "desk", PALETTE_SLOTS)
 	testing.expect_value(t, len(desk.data.palette), len(front.data.palette))
 	testing.expect_value(t, desk.data.palette[2].color, front.data.palette[2].color)
 }
@@ -58,7 +58,7 @@ a_new_pose_starts_in_the_characters_colours :: proc(t: ^testing.T) {
 copying_a_pose_copies_the_pixels :: proc(t: ^testing.T) {
 	c := character_new("percy")
 	defer character_destroy(&c)
-	front := character_add_part(&c, "front")
+	front := character_add_part(&c, "front", PALETTE_SLOTS)
 	append(&front.data.palette, Palette_Entry{'#', {28, 26, 32, 255}})
 	sprite_data_at(&front.data, 0, 5, 6)^ = 1
 
@@ -81,8 +81,8 @@ copying_a_pose_copies_the_pixels :: proc(t: ^testing.T) {
 extras_can_be_renamed_and_removed_and_the_standard_ten_cannot :: proc(t: ^testing.T) {
 	c := character_new("hawkes")
 	defer character_destroy(&c)
-	character_add_part(&c, "front")
-	character_add_part(&c, "camera", 2, 6)
+	character_add_part(&c, "front", PALETTE_SLOTS)
+	character_add_part(&c, "camera", PALETTE_SLOTS, 2, 6)
 
 	testing.expect(t, character_rename_part(&c, "camera", "tripod"), "could not rename an extra")
 	testing.expect(t, character_part(&c, "camera") == nil, "the old name is still there")
@@ -114,9 +114,9 @@ a_pose_name_has_to_be_writable_and_typable :: proc(t: ^testing.T) {
 the_extras_are_the_poses_beyond_the_ten :: proc(t: ^testing.T) {
 	c := character_new("margaret")
 	defer character_destroy(&c)
-	for p in CHAR_PARTS do character_add_part(&c, p)
-	character_add_part(&c, "steps", 3, 4)
-	character_add_part(&c, "sit_chair", 2, 2)
+	for p in CHAR_PARTS do character_add_part(&c, p, PALETTE_SLOTS)
+	character_add_part(&c, "steps", PALETTE_SLOTS, 3, 4)
+	character_add_part(&c, "sit_chair", PALETTE_SLOTS, 2, 2)
 
 	extras := character_extras(&c)
 	testing.expect_value(t, len(extras), 2)

@@ -41,12 +41,18 @@ Editor :: struct {
 open :: proc(e: ^Editor, path: string) -> bool {
 	e^ = {path = strings.clone(path)}
 	e.loaded = true
-	e.slots = pixel.game_palette_slots(pixel.game_assets(path))
+	limits, fault := pixel.game_limits(pixel.game_assets(path))
+	e.slots = ne.limits_slots(limits)
 	e.followed = -1
+	if fault != "" {
+		// Its game's size is not known: nothing is opened for editing.
+		e.problem = strings.clone(fault)
+		return true
+	}
 	text, read := ne.read_data_file(path)
 	if !read {
-		// A palette that is not there yet: the card's own sixteen.
-		e.doc = card(ui.base_name(path))
+		// A palette that is not there yet: the card's own, at the game's size.
+		e.doc = card(ui.base_name(path), e.slots)
 		e.dirty = true
 		return true
 	}
@@ -69,13 +75,14 @@ close :: proc(e: ^Editor) {
 	e^ = {}
 }
 
-// The card's own sixteen, the slots not yet named: a name says what a slot
-// is for in the game, which the card's colour does not (and after one edit
-// "light grey" would name a slot showing something else).
-card :: proc(name: string) -> (np: ne.Named_Palette) {
+// The card's own colours at the game's size (`slots`: ne.palette_card), the
+// slots not yet named: a name says what a slot is for in the game, which the
+// card's colour does not (and after one edit "light grey" would name a slot
+// showing something else).
+card :: proc(name: string, slots: int) -> (np: ne.Named_Palette) {
 	np.name = strings.clone(name)
-	np.size = ne.PALETTE_SLOTS
-	np.palette = ne.PALETTE_DEFAULT
+	np.size = slots
+	np.palette = ne.palette_card(slots)
 	return
 }
 
@@ -91,7 +98,7 @@ slot_name :: proc(typed: string) -> string {
 // this very palette, every number and every slot's name. A name holding `#`
 // would turn into a comment; that, a slot out of range or a missing name is
 // `problem`, and nothing is written. Temp memory.
-doc_text :: proc(np: ne.Named_Palette, file_name: string, slots := ne.PALETTE_SLOTS) -> (text, problem: string, ok: bool) {
+doc_text :: proc(np: ne.Named_Palette, file_name: string, slots: int) -> (text, problem: string, ok: bool) {
 	text = ne.palette_file_text(np)
 	back, why, read := ne.parse_palette_file(text, file_name, slots)
 	if !read do return "", why, false
@@ -222,7 +229,7 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 	// --- the pairs: every two slots dithered half and half ---
 	px0 := x0 + 8 * (CELL + 2) + 24
 	ui.label(i32(px0), 52, "the pairs, half and half", ui.DIM, ui.SMALL)
-	PAIR := clamp((screen.x - px0 - 12) / f32(size), 8, 22)
+	PAIR := clamp((screen.x - px0 - 12) / f32(size), 4, 22) // 4 a cell fits all 64 in a 1024-wide window
 	for i in 0 ..< size {
 		for j in 0 ..< size {
 			if j < i do continue
@@ -301,12 +308,12 @@ step_back :: proc(e: ^Editor, status: ^ui.Status, forward: bool) {
 
 // Used by the CLI and the browser: a new palette file, the card's own.
 write_blank :: proc(path, name: string) -> bool {
-	np := card(name)
+	np := card(name, pixel.game_palette_slots(pixel.game_assets(path)))
 	defer ne.named_palette_destroy(&np)
 	return ne.write_data_file(path, ne.palette_file_text(np))
 }
 
-// For the file browser: the sixteen numbers.
+// For the file browser: the slots' numbers.
 detail :: proc(path: string) -> string {
 	text, read := ne.read_data_file(path)
 	if !read do return "unreadable"

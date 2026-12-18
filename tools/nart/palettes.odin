@@ -13,8 +13,8 @@ import rl "vendor:raylib"
 
 // The palettes, from the command line (nengine's README, "Palettes"):
 //
-//   nart palette new <file> [from.palette]   a palette: the card's own sixteen, or a copy
-//   nart palette check [--slots] <file>...   a .palette, or a picture's legends and header
+//   nart palette new <file> [from.palette]   a palette: the card's own colours, or a copy
+//   nart palette check [--slots] <file>...   a .palette, a game.limits, or a picture's legends and header
 //   nart palette sheet <scene> [out.png]     a room in each light, through each palette
 //   nart convert [--dry] [--follow] <file>... a picture's RGBA legends to slots
 //
@@ -22,6 +22,23 @@ import rl "vendor:raylib"
 // palette. Old pictures name their colours as RGBA (`pal X 170,85,0,255`),
 // which the engine reads as the same slot; `convert` writes them as slots,
 // changing nothing else in the file.
+//
+// Every command sizes what it reads and writes by the game's limits (its
+// assets folder's `game.limits`: pixel.game_limits): a .palette gives
+// exactly the game's slots, and a legend names one of them. A game whose
+// limits file does not read is refused, with the file's line.
+
+// The slot count of the game `path` belongs to, or the fault of its limits
+// file (said by the caller, which stops).
+game_slots_or_fault :: proc(path: string) -> (slots: int, problem: string) {
+	l, why := pixel.game_limits(pixel.game_assets(path))
+	return ne.limits_slots(l), why
+}
+
+// The same, as the limits themselves (`found` false: no file, 4-6 assumed).
+game_limits_or_fault :: proc(path: string) -> (l: ne.Limits, problem: string) {
+	return pixel.game_limits(pixel.game_assets(path))
+}
 
 palette_cmd :: proc(args: []string) -> bool {
 	if len(args) < 2 do return ui.fail("palette: need new, check or sheet, and a file or a room")
@@ -40,20 +57,43 @@ palette_new :: proc(args: []string) -> bool {
 	if !strings.has_suffix(path, ".palette") do return ui.fail("palette new: %v is not a .palette", path)
 	if os.exists(path) do return ui.fail("palette new: %v is there already", path)
 	name := ui.base_name(path)
+	limits, fault := game_limits_or_fault(path)
+	if fault != "" do return ui.fail("palette new: %v", fault)
+	slots := ne.limits_slots(limits)
 	np: ne.Named_Palette
 	defer ne.named_palette_destroy(&np)
 	if len(args) > 1 {
 		text, read := ne.read_data_file(args[1])
 		if !read do return ui.fail("palette new: could not read %v", args[1])
-		from, problem, ok := ne.parse_palette_file(text, ui.base_name(args[1]), pixel.game_palette_slots(pixel.game_assets(path)))
-		if !ok do return ui.fail("palette new: %v: %v", args[1], problem)
+		from, problem, ok := ne.parse_palette_file(text, ui.base_name(args[1]), slots)
+		// A palette of a smaller game (game one's sixteen into a game of 32)
+		// comes over whole, and the slots past it take the card's own
+		// colours (CARD_ORDER). A bigger one into a smaller game is refused.
+		carried := 0
+		if !ok {
+			if own := ne.palette_file_size(text); own < slots {
+				small, _, small_ok := ne.parse_palette_file(text, ui.base_name(args[1]), own)
+				if small_ok {
+					from, ok, carried = small, true, own
+					card := ne.palette_card(slots)
+					for i in own ..< slots do from.palette[i] = card[i]
+					from.size = slots
+				}
+			}
+		}
+		if !ok {
+			ui.fail("palette new: %v: %v", args[1], problem)
+			if hint := pixel.no_limits_hint(limits); hint != "" && strings.contains(problem, "is past this game's") do fmt.eprintfln("palette new: %v", hint)
+			return false
+		}
+		if carried > 0 do fmt.printfln("%v: slots %v-%v from the card's own (%v gives %v)", path, carried, slots - 1, args[1], carried)
 		np = from
 		delete(np.name)
 		np.name = strings.clone(name)
 		delete(np.name_after)
 		np.name_after = ""
 	} else {
-		np = pal_ed.card(name)
+		np = pal_ed.card(name, slots)
 	}
 	if !ne.write_data_file(path, ne.palette_file_text(np)) do return ui.fail("palette new: could not write %v", path)
 	fmt.printfln("%v: palette %v, %v slots: %v", path, name, np.size, ne.palette_text(np.palette, size = np.size))
@@ -63,9 +103,11 @@ palette_new :: proc(args: []string) -> bool {
 // --- check ---
 
 // Each file: a `.palette` read as the engine reads it (every slot of the
-// game's sixteen, each once, numbers in range, the name its file's), or a
-// picture's legends (each a slot, or transparent) and its `palette` header
-// (one name, with a file). Prints a line a file; false if any has a fault.
+// game's, each once, numbers in range, the name its file's), a `game.limits`
+// (the limits built: pixel 4, 5 or 6, palette 6), or a picture's legends
+// (each one of the game's slots, or transparent) and its `palette` header
+// (one name, with a file). A file in a game whose limits do not read fails
+// with the limits' fault. Prints a line a file; false if any has a fault.
 // With --slots, a legend still written as RGBA is a fault too: once a game's
 // pictures are converted, nothing may write RGBA again unseen.
 palette_check :: proc(args: []string) -> bool {
@@ -95,11 +137,49 @@ check_file :: proc(path: string, names: ^map[string][]string, strict := false) -
 		append(&lines, fmt.tprintf("%v: could not read it", path))
 		return lines, false
 	}
-	switch {
-	case strings.has_suffix(path, ".palette"):
-		np, problem, parsed := ne.parse_palette_file(text, ui.base_name(path), pixel.game_palette_slots(pixel.game_assets(path)))
+	if ui.file_of(path) == ne.LIMITS_FILE {
+		l, problem, parsed := ne.parse_limits_file(text)
 		if !parsed {
 			append(&lines, fmt.tprintf("%v: %v", path, problem))
+			return lines, false
+		}
+		defer ne.limits_destroy(&l)
+		// Its default palette must be one the game has, as the game's load
+		// says (ne.limits_default_missing), with this file and the line.
+		l.path = strings.clone(path)
+		has :: proc(name: string, data: rawptr) -> bool {return slice.contains((^[]string)(data)^, name)}
+		game := palettes_near(path, names)
+		if fault := ne.limits_default_missing(l, has, &game); fault != "" {
+			append(&lines, fault)
+			return lines, false
+		}
+		line := fmt.tprintf("%v: ok, limits %v: %v slots, EGA's 64 colours", path, ne.limits_text(l), ne.limits_slots(l))
+		if l.default_palette != "" do line = fmt.tprintf("%v, default palette %v", line, l.default_palette)
+		append(&lines, line)
+		return lines, true
+	}
+	limits, fault := game_limits_or_fault(path)
+	if fault != "" {
+		append(&lines, fmt.tprintf("%v: its game's %v", path, fault))
+		return lines, false
+	}
+	slots := ne.limits_slots(limits)
+	// Its game's default palette with no file: the game would not load, so no
+	// file of it passes (ne.limits_default_missing, the game's words).
+	{
+		has :: proc(name: string, data: rawptr) -> bool {return slice.contains((^[]string)(data)^, name)}
+		game := palettes_near(path, names)
+		if missing := ne.limits_default_missing(limits, has, &game); missing != "" {
+			append(&lines, fmt.tprintf("%v: its game's %v", path, missing))
+			return lines, false
+		}
+	}
+	switch {
+	case strings.has_suffix(path, ".palette"):
+		np, problem, parsed := ne.parse_palette_file(text, ui.base_name(path), slots)
+		if !parsed {
+			append(&lines, fmt.tprintf("%v: %v", path, problem))
+			if strings.contains(problem, "is past this game's") && !limits.found do append(&lines, fmt.tprintf("%v: %v", path, pixel.NO_LIMITS_HINT))
 			return lines, false
 		}
 		defer ne.named_palette_destroy(&np)
@@ -112,9 +192,14 @@ check_file :: proc(path: string, names: ^map[string][]string, strict := false) -
 		known := make([dynamic]string, context.temp_allocator)
 		append(&known, ..game)
 		append(&known, ..drafts)
-		r := ne.picture_legends_check(text, kind, known[:], strict)
+		r := ne.picture_legends_check(text, kind, known[:], limits, strict)
 		for f in r.faults do append(&lines, fmt.tprintf("%v: %v", path, f))
-		if len(r.faults) > 0 do return lines, false
+		if len(r.faults) > 0 {
+			past := false
+			for f in r.faults do if strings.contains(f, "no game.limits)") do past = true
+			if past do append(&lines, fmt.tprintf("%v: %v", path, pixel.NO_LIMITS_HINT))
+			return lines, false
+		}
 		line := fmt.tprintf("%v: ok, %v slot legend(s), %v transparent", path, r.slots + r.rgba_slots, r.transparent)
 		if r.palette != "" do line = fmt.tprintf("%v, palette %v", line, r.palette)
 		if r.palette != "" && slice.contains(drafts, r.palette) do line = fmt.tprintf("%v (a draft beside it: the game has no such palette yet)", line)
@@ -122,7 +207,7 @@ check_file :: proc(path: string, names: ^map[string][]string, strict := false) -
 		append(&lines, line)
 		return lines, true
 	}
-	append(&lines, fmt.tprintf("%v: not a .palette, .sprite or .char", path))
+	append(&lines, fmt.tprintf("%v: not a .palette, a %v, a .sprite or a .char", path, ne.LIMITS_FILE))
 	return lines, false
 }
 
@@ -171,6 +256,20 @@ png_palette :: proc(path: string, own, visits, start: string) -> (p: ne.Palette,
 	s: pixel.Seen
 	pixel.seen_open(&s, path, own, visits)
 	defer pixel.seen_close(&s)
+	if s.book.problem != "" {
+		fmt.eprintfln("nart: %v", s.book.problem)
+		return {}, "", false
+	}
+	// The game would refuse a picture with a slot past its size, so it is not
+	// drawn here either (its pixels in those slots would come out black).
+	if text, read := ne.read_data_file(path); read {
+		kind := ne.Picture_Kind.Character if strings.has_suffix(path, ".char") else .Sprite
+		if past := ne.legend_past_limit(text, kind, s.book.assets.limits); past != "" {
+			fmt.eprintfln("nart: %v: %v", path, past)
+			if hint := pixel.no_limits_hint(s.book.assets.limits); hint != "" do fmt.eprintfln("nart: %v", hint)
+			return {}, "", false
+		}
+	}
 	if start != "" && !pixel.seen_pick(&s, start) {
 		fmt.eprintfln("nart: --seen %q: no such palette, palette file, or room and light, for %v", start, path)
 		return {}, "", false
@@ -240,9 +339,11 @@ convert_file :: proc(path: string, dry: bool, follow := false) -> (said: string,
 			return fmt.tprintf("%v: refused: a link to %v: convert the file itself, or a real copy (--follow writes through it)", path, pixel.shown_path(target)), false
 		}
 	}
+	limits, fault := game_limits_or_fault(path)
+	if fault != "" do return fmt.tprintf("%v: refused: its game's %v", path, fault), false
 	text, read := ne.read_data_file(path)
 	if !read do return fmt.tprintf("%v: could not read it", path), false
-	out, changed, faults, converted := ne.picture_legends_to_slots(text, kind, context.temp_allocator)
+	out, changed, faults, converted := ne.picture_legends_to_slots(text, kind, limits, context.temp_allocator)
 	if !converted {
 		b := strings.builder_make(context.temp_allocator)
 		fmt.sbprintf(&b, "%v: refused, not converted:", path)
@@ -576,6 +677,7 @@ palette_sheet :: proc(args: []string) -> bool {
 	root := pixel.game_assets(scene_path)
 	pixel.book_read(b, root)
 	defer pixel.book_destroy(b)
+	if b.problem != "" do return ui.fail("palette sheet: %v: its game's %v", room, b.problem)
 	sc := pixel.book_room(b, room)
 	if sc == nil do return ui.fail("palette sheet: could not read %v", scene_path)
 

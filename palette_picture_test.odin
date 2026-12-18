@@ -39,7 +39,7 @@ X.
 
 @(test)
 convert_rewrites_only_the_colour_on_each_legend :: proc(t: ^testing.T) {
-	out, changed, faults, ok := picture_legends_to_slots(OLD_SPRITE, .Sprite, context.temp_allocator)
+	out, changed, faults, ok := picture_legends_to_slots(OLD_SPRITE, .Sprite, Limits{}, context.temp_allocator)
 	testing.expect(t, ok, strings.join(faults[:], "; ", context.temp_allocator))
 	testing.expect_value(t, changed, 2)
 	testing.expect_value(t, out, NEW_SPRITE)
@@ -56,7 +56,7 @@ convert_rewrites_only_the_colour_on_each_legend :: proc(t: ^testing.T) {
 	for p, i in a.pixels do testing.expect_value(t, b.pixels[i], p)
 
 	// Converting twice changes nothing.
-	again, n, _, again_ok := picture_legends_to_slots(out, .Sprite, context.temp_allocator)
+	again, n, _, again_ok := picture_legends_to_slots(out, .Sprite, Limits{}, context.temp_allocator)
 	testing.expect(t, again_ok)
 	testing.expect_value(t, n, 0)
 	testing.expect_value(t, again, out)
@@ -69,11 +69,11 @@ convert_refuses_a_colour_that_is_not_a_slot :: proc(t: ^testing.T) {
 	} {
 		{"pal o # 86,42,30,255", "line 11: pal o: 86,42,30,255 is not one of the 16 slots"},
 		{"pal o 170,85,0,128", "line 11: pal o: 170,85,0,128 is not one of the 16 slots"}, // a slot, translucent
-		{"pal o 16", "line 11: pal o: no colour"},
+		{"pal o 64", "line 11: pal o: no colour"},
 	}
 	for c in cases {
 		text, _ := strings.replace(OLD_SPRITE, "frame 0", strings.concatenate({c.legend, "\nframe 0"}, context.temp_allocator), 1, context.temp_allocator)
-		out, changed, faults, ok := picture_legends_to_slots(text, .Sprite, context.temp_allocator)
+		out, changed, faults, ok := picture_legends_to_slots(text, .Sprite, Limits{}, context.temp_allocator)
 		testing.expect(t, !ok, c.legend)
 		testing.expect_value(t, out, "")
 		testing.expect_value(t, changed, 0)
@@ -87,7 +87,7 @@ convert_leaves_rows_after_the_header_alone :: proc(t: ^testing.T) {
 	// After the first frame every line is pixels, in a sprite: even one that
 	// looks like a legend is left as it is.
 	text := strings.concatenate({OLD_SPRITE, "pal Q 0,0,0,255\n"}, context.temp_allocator)
-	out, changed, _, ok := picture_legends_to_slots(text, .Sprite, context.temp_allocator)
+	out, changed, _, ok := picture_legends_to_slots(text, .Sprite, Limits{}, context.temp_allocator)
 	testing.expect(t, ok)
 	testing.expect_value(t, changed, 2)
 	testing.expect(t, strings.has_suffix(out, "pal Q 0,0,0,255\n"))
@@ -104,7 +104,7 @@ part front frames=1
 frame 0
 o
 `
-	out, changed, _, ok := picture_legends_to_slots(old, .Character, context.temp_allocator)
+	out, changed, _, ok := picture_legends_to_slots(old, .Character, Limits{}, context.temp_allocator)
 	testing.expect(t, ok)
 	testing.expect_value(t, changed, 1)
 	testing.expect(t, strings.contains(out, "pal o # 1\n"), out)
@@ -128,7 +128,7 @@ a_picture_keeps_the_legends_it_was_written_in :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(saved, "pal X 170,85,0,255 # the brass\n"), saved)
 	testing.expect_value(t, saved, OLD_SPRITE) // comments and all
 
-	conv, _, _, _ := picture_legends_to_slots(OLD_SPRITE, .Sprite, context.temp_allocator)
+	conv, _, _, _ := picture_legends_to_slots(OLD_SPRITE, .Sprite, Limits{}, context.temp_allocator)
 	fresh, _ := parse_sprite_data(conv)
 	defer sprite_data_destroy(&fresh)
 	testing.expect(t, fresh.slot_legends)
@@ -158,21 +158,23 @@ a_picture_keeps_the_legends_it_was_written_in :: proc(t: ^testing.T) {
 @(test)
 the_legend_check_names_each_fault_by_its_line :: proc(t: ^testing.T) {
 	known := [?]string{"default", "dusk"}
-	ok := picture_legends_check(OLD_SPRITE, .Sprite, known[:])
+	ok := picture_legends_check(OLD_SPRITE, .Sprite, known[:], Limits{})
 	testing.expect_value(t, len(ok.faults), 0)
 	testing.expect_value(t, ok.rgba_slots, 2)
 	testing.expect_value(t, ok.transparent, 1)
 	testing.expect_value(t, ok.slots, 0)
 
-	conv, _, _, _ := picture_legends_to_slots(OLD_SPRITE, .Sprite, context.temp_allocator)
-	slots := picture_legends_check(conv, .Sprite, known[:])
+	conv, _, _, _ := picture_legends_to_slots(OLD_SPRITE, .Sprite, Limits{}, context.temp_allocator)
+	slots := picture_legends_check(conv, .Sprite, known[:], Limits{})
 	testing.expect_value(t, len(slots.faults), 0)
 	testing.expect_value(t, slots.slots, 2)
 
 	cases := [?]struct {
 		line, want: string,
 	} {
-		{"pal Q 16", "line 11: pal Q: no colour, or a slot past 15"},
+		{"pal Q 64", "line 11: pal Q: no colour, or a slot past 15"},
+		{"pal Q 16", "line 11: pal Q: slot 16 is past this game's 16 slots (pixel limit 4, game.limits)"},
+		{"pal Q 1,171,254,255", "line 11: pal Q: slot 20 is past this game's 16 slots"}, // a key past them, as RGBA
 		{"pal Q 6 7", "line 11: pal Q: no colour, or a slot past 15"},
 		{"pal Q 86,42,30,255", "line 11: pal Q: 86,42,30,255 is not one of the 16 slots"},
 		{"pal Q 170,85,0,200", "line 11: pal Q: 170,85,0,200 is not one of the 16 slots"},
@@ -182,18 +184,18 @@ the_legend_check_names_each_fault_by_its_line :: proc(t: ^testing.T) {
 	}
 	for c in cases {
 		text, _ := strings.replace(OLD_SPRITE, "frame 0", strings.concatenate({c.line, "\nframe 0"}, context.temp_allocator), 1, context.temp_allocator)
-		r := picture_legends_check(text, .Sprite, known[:])
+		r := picture_legends_check(text, .Sprite, known[:], Limits{found = true})
 		testing.expect_value(t, len(r.faults), 1)
 		if len(r.faults) == 1 do testing.expect(t, strings.has_prefix(r.faults[0], c.want), r.faults[0])
 	}
 	named, _ := strings.replace(OLD_SPRITE, "frame 0", "palette dusk\nframe 0", 1, context.temp_allocator)
-	r := picture_legends_check(named, .Sprite, known[:])
+	r := picture_legends_check(named, .Sprite, known[:], Limits{})
 	testing.expect_value(t, len(r.faults), 0)
 	testing.expect_value(t, r.palette, "dusk")
 
 	// A trailing comment on the palette line is not read, as the loader does not read it.
 	noted, _ := strings.replace(OLD_SPRITE, "frame 0", "palette dusk # the evening one\nframe 0", 1, context.temp_allocator)
-	r = picture_legends_check(noted, .Sprite, known[:])
+	r = picture_legends_check(noted, .Sprite, known[:], Limits{})
 	testing.expect_value(t, len(r.faults), 0)
 	testing.expect_value(t, r.palette, "dusk")
 

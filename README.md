@@ -1674,22 +1674,23 @@ room's `desc when=light_night` matches the painting she is looking at, not the
 clock, which is a door ahead of it. The turn clock ignores these flags: a
 sunset is not somebody being different.
 
-## Palettes: sixteen of sixty-four, one set a screen
+## Palettes: slots of sixty-four, one set a screen
 
 An EGA card shows sixteen colours at a time, each one of its sixty-four, and
 a game sets the sixteen for each screen. nengine does the same
-(palette.odin, screen_palette.odin):
+(palette.odin, screen_palette.odin), and a game may hold more than sixteen
+(its limits, below):
 
-- **A picture is drawn in slots.** A slot is one of the sixteen bEGA colours:
-  slot i is held on the canvas as its key, `slot_key(i)` (`BEGA[i]`, so slot 6
-  is brown). Every bEGA picture already stores only these, and a legend may
-  name a slot by its number: `pal X 6` loads as the same colour as
-  `pal X 170,85,0,255`.
-- **A palette is sixteen EGA numbers, one a slot**, and it is a file of its
-  own (below). A screen that names none is shown in the game's default
+- **A picture is drawn in slots.** Slot i is held on the canvas as its key,
+  `slot_key(i)` (`SLOT_KEYS`): slots 0-15 are the sixteen bEGA colours
+  (`BEGA[i]`, so slot 6 is brown), and every bEGA picture of a sixteen-slot
+  game already stores only these. A legend may name a slot by its number:
+  `pal X 6` loads as the same colour as `pal X 170,85,0,255`.
+- **A palette is one EGA number a slot**, and it is a file of its own
+  (below). A screen that names none is shown in the game's default
   (`palette_default`, below), and under the card's own sixteen
-  (`PALETTE_DEFAULT`, the same numbers as `BEGA_INDICES`) every slot looks as
-  it is stored. An EGA number is 0-63, two bits a channel laid out `rgbRGB`,
+  (`PALETTE_DEFAULT`, the same numbers as `BEGA_INDICES`) every slot of a
+  sixteen-slot game looks as it is stored. An EGA number is 0-63, two bits a channel laid out `rgbRGB`,
   and `ega_colour(n)` gives its colour (Palette modes says why brown is 20).
 - **The canvas holds slots; one last pass shows them.** Everything is drawn
   into the canvas as before (sprites, the people's tint, the depth shaders,
@@ -1697,7 +1698,9 @@ a game sets the sixteen for each screen. nengine does the same
   through a shader that turns each colour exactly equal to a slot's key, as
   drawn (texel times tint), into `ega_colour(palette[i])` and passes every
   other colour unchanged. Changing a
-  room's light or a close-up's mood swaps one table of sixteen.
+  room's light or a close-up's mood swaps one table. The pass maps all
+  sixty-four keys for every game: a key past the game's limit never reaches
+  the canvas (below), so the pass need not know the game.
   `palette_apply` is the same rule on the CPU (the audit, the tests, every
   picture the harness writes), and `!palette pass` holds the two equal.
 - **Nothing blends in the canvas: dither, never alpha.** A colour made by
@@ -1794,15 +1797,16 @@ followed by a plain line of its light could never show, and the load fails on
 it, saying to put the plain line first.
 
 **The default.** A screen that names no palette, and any fallback in the
-engine, is shown in `palette_default(assets)`: the palette the game names in
-`Assets.palette_default`, else its `default.palette` if it has one, else the
-card's own sixteen. `!palette` says which (`(default: default)`,
-`(default: built in)`). A game sets `Assets.palette_default` before
-`load_scenes`, which checks it, and `Assets.palette_slots` before
-`assets_load_folder`, which reads each `.palette` against it.
+engine, is shown in `palette_default(assets)`: the palette the game's limits
+name (`default_palette`, below), else its `default.palette` if it has one,
+else the card's own colours at the game's size (`palette_card`: for sixteen,
+`PALETTE_DEFAULT`). `!palette` says which (`(default: default)`,
+`(default: built in)`). `load_scenes` fails on a named default with no file.
 
-**What a new game must do: nothing.** With no `.palette` file every screen is
-the card's own sixteen and looks as it is stored. To begin: put a folder
+**What a new game must do: nothing.** With no `game.limits` it is 4-6, and
+with no `.palette` file every screen is the card's own sixteen and looks as
+it is stored. A game that wants more slots says so in `game.limits` (Limits,
+below). To begin: put a folder
 `palettes/` under the assets with a `default.palette`, the card's own:
 
 ```text
@@ -1839,22 +1843,68 @@ or the game's default, naming a palette with no file
 the announcements a game binds after the rooms load, and checks the title's
 names: a problem there stops the game with exit status 1.
 
-**How many slots** is one value: `PALETTE_SLOTS`, sixteen, as the card had.
-The `Palette` type, the file format and the shader's tables hold sixty-four
-already (`PALETTE_SLOTS_MAX`), and a game may one day give its palettes more
-(`Assets.palette_slots`). What the canvas can hold is another matter: a slot
-is drawn as its key, and only `CANVAS_SLOTS` (sixteen) keys exist today, so a
-seventeenth slot needs a colour of its own on the canvas first (a `SLOT_KEYS`
-table behind `slot_key`). Until that is built a game that asks for any other
-number of slots loads no palette at all: more would show black, and so would
-the slots past a smaller number. Besides `SLOT_KEYS`, more than sixteen wants:
+### Limits: bits a pixel, bits a colour
 
-- `nengine/tools/drawing/lib/charfile.py`'s `SLOTS`, a second table of keys,
-  to follow it;
-- `palette_rotated` and `menu_palette_words` to stop assuming `CANVAS_SLOTS`
-  and the default size;
-- `PALETTE_DEFAULT` to give each key past slot 15 its own number: it holds 0
-  there now.
+A game states two limits in one small file at the root of its assets folder,
+`game.limits` (limits.odin), which the engine, nart and the drawing helpers
+all read. The file holds the game's colour settings, the limits first; the
+parser refuses any word it does not know, so each new setting is a
+deliberate change:
+
+```text
+# nengine limits
+pixel_limit 4              # bits a pixel holds: 4 is 16 slots, 5 is 32, 6 is 64
+palette_limit 6            # bits of colour a slot shows: 6 is the card's 64
+default_palette default    # optional: a screen that names none is shown in this one
+```
+
+- **The pixel limit** is how many slots the game's pictures and palettes
+  have (`limits_slots`, `assets_slots`): 4, 5 or 6 bits. Every `.palette`
+  gives exactly that many, and a legend past them (`pal X 20` in a
+  sixteen-slot game) fails the load with the file and the line
+  (`assets_slots_held`). In bEGA the editors offer, and the mode allows and
+  snaps to, the game's slots.
+- **The palette limit** is the colours a slot may be, in bits in all, not a
+  channel: EGA's two a channel is 6, the card's sixty-four (`ega_colour`); a
+  VGA DAC's six a channel would be 18. Only 6 is built; any other value is
+  read, checked and refused ("not built yet").
+- A game with no file is 4-6 with the default rule; a picture's or a
+  palette's slot past 15 then says `no game.limits` in its fault. A file that does not
+  read (a pixel limit of 3 or 7, a palette limit of 7, a number with a sign,
+  an unknown line) is a load error with its line, said once and first
+  (`limits:`), and nothing else of the folder is held to a size nobody set.
+  A `default_palette` the game has no file for fails the load with the
+  file and its line; nart's `palette check` and `sprite png` say the same.
+
+**A game with more slots begins** with its `game.limits` (`pixel_limit 5`),
+then `nart palette new <game>/assets/palettes/default.palette`: the card's
+own at that size. `palette new <new> <a sixteen-slot palette>` carries a
+smaller game's palette over, its slots kept and the rest the card's own.
+`sprite new` and `character new` seed every slot.
+
+**Another palette limit would need:** `Palette`'s `u8` a slot and the
+`slot <n> <number>` line's 0-63 check; `palette_colours` and
+`palette_map_colour`, the only two lines that turn a number into a colour
+(both `ega_colour(n & 63)`); `palette_faded`; the palette editor's grid of 64;
+`charfile.ega_rgb`. The keys do not change: they live on the canvas only.
+
+**The keys.** `SLOT_KEYS` holds sixty-four: slots 0-15 are the bEGA colours
+exactly, so a sixteen-slot game's pictures are held as they always were;
+slots 16-63 are the rest of the card in `CARD_ORDER`, each channel moved one
+step off its level (0 to 1, 85 to 84, 170 to 171, 255 to 254). No EGA or
+six-bit VGA colour has such a channel, so no picture holds a key by chance,
+only a legend that names its slot; and a key is close to the colour the card
+shows for it. `palette_card(n)` is the card's own at size n: its sixteen,
+then the other forty-eight by number.
+
+**Maps** (`Palette_Map`, slot to slot: the people's tint, a host's view, the
+ride's handover greys, a peep's shapes) cover all sixty-four. A game's own
+map of its sixteen is `palette_map_of({...})`, every slot past them left as
+it is; `palette_map_tones` greys every slot by the card's colour for it. The
+map shaders (`RIDE_SHADER`, the `up` shader) take a texel to the nearest of
+the game's own keys only (`palette_map_uniforms`, sized when the assets load and again as each room
+is drawn), so a
+sixteen-slot game is mapped exactly as before there were more.
 
 ### What the palette does not reach, yet
 
@@ -1897,8 +1947,9 @@ boxes, the prompt) in every light it has a painting or a palette line for;
 `!palette audit screen` audits the screen as it stands (a held peep, a cut's
 shot, a close-up, a ride glance). Each screen gets a line, `<palette>: N
 colour(s) shown, K not a slot`, and a `NONSLOT` line for each canvas colour
-that is not one of the sixteen (its colour, pixels and the box it lies in):
-such a colour passes the palette untouched, so it would be a seventeenth. The
+that is not one of the game's slots (its colour, pixels and the box it lies
+in; a key past the game's limit is one, and says so): such a colour passes
+the palette untouched, or shows a slot the game does not have. The
 reply names the look it ran in and ends `(FAIL)` if there were any. On the
 title, `!palette` says the title gives its palette on its own line
 (`[title: ...; palette (default: default): 0 1 2 ...]`) and is not audited.
@@ -2292,8 +2343,9 @@ w.hosts = HOSTS[:] // ne.Host{name = "stoat", from = 20*60, until = 28*60, camer
 - **The camera** is `zoom` (never below 1: a host cannot see past the edge of
   what was painted), `tilt` in degrees, and `sway`, which is how badly it keeps
   still.
-- **Colours stay in the palette.** `colours` is a `Palette_Map` — for each bEGA
-  colour, the bEGA colour it becomes — applied by a shader over the whole view.
+- **Colours stay in the palette.** `colours` is a `Palette_Map` — for each
+  slot, the slot it becomes — applied by a shader over the whole view. A map
+  written by hand names the sixteen: `palette_map_of({...})`.
   `palette_map_tones({1, 8, 7, 15}, 1.4)` is a near-monochrome eye that sees
   more than we do; `palette_map_tones({0, 8, 7, 15})` is plain grey.
 - **A glance can have a condition and an action.** `only=` skips it while false
@@ -3173,19 +3225,20 @@ the speed and the stride disagree.
 `mode` says which colours the picture is allowed. It constrains **authoring**,
 not rendering: the file stores its colours through its legend and nothing
 about the mode costs a frame. What it does is stop a picture quietly
-acquiring a colour the rest of the game cannot use. In `bega` the sixteen are
-also the slots of the screen's palette (Palettes): what the player sees is
+acquiring a colour the rest of the game cannot use. In `bega` the game's
+slots (the sixteen, at 4 bits) are also the slots of the screen's palette (Palettes): what the player sees is
 whatever the palette of the screen makes of them, so a bEGA file's colours
 are slots, not the last word on what is shown.
 
 | | |
 | --- | --- |
-| `bega` | the sixteen an EGA card came up in, and nothing else |
+| `bega` | the game's slots and nothing else: at 4 bits the sixteen an EGA card came up in |
 | `fega` | any of the sixty-four an EGA card can be made to produce |
 | `vga` | six bits a channel, which is what a VGA DAC takes |
 
 A file with no `mode` line is `vga`, so everything written before modes existed
-keeps working. **No colour is ever refused at load.** If a file says a pixel is
+keeps working. **No colour is ever refused at load** (a legend naming a slot
+past the game's size is not a colour but a wrong slot, and is: Limits). If a file says a pixel is
 some off-grid brown then that is what the game draws — the file is the truth,
 and a loader that threw the picture away instead would lose work over a rule
 about authoring. The tools report and offer to snap; `nart mode <file>` says

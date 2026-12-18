@@ -152,7 +152,7 @@ character_palette :: proc(c: ^Character) -> []Palette_Entry {
 }
 
 // Adds a part, or hands back the one already there.
-character_add_part :: proc(c: ^Character, name: string, frames: i32 = 1, fps: f32 = 0) -> ^Character_Part {
+character_add_part :: proc(c: ^Character, name: string, slots: int, frames: i32 = 1, fps: f32 = 0) -> ^Character_Part {
 	if p := character_part(c, name); p != nil do return p
 	data := sprite_data_new(name, c.w, c.h, frames)
 	// Take the character's colours, and the constraint they were chosen under.
@@ -163,7 +163,7 @@ character_add_part :: proc(c: ^Character, name: string, frames: i32 = 1, fps: f3
 		append(&data.palette, ..pal)
 		data.mode = c.mode
 	} else {
-		sprite_data_set_mode(&data, c.mode)
+		sprite_data_set_mode(&data, c.mode, slots)
 	}
 	append(&c.parts, Character_Part{name = strings.clone(name), fps = fps, data = data})
 	return &c.parts[len(c.parts) - 1]
@@ -511,6 +511,7 @@ assets_load_character :: proc(a: ^Assets, path: string, scale: f32 = 1) -> bool 
 	c, ok := load_character(path)
 	if !ok do return false
 	defer character_destroy(&c)
+	for &p in c.parts do if !assets_slots_held(a, path, .Character, p.data.palette[:]) do return false
 
 	art := Character_Art{name = strings.clone(c.name)}
 	art.parts = make(map[string]Part_Art)

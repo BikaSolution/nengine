@@ -81,9 +81,11 @@ Ride_Camera :: struct {
 	sway: f32, // canvas pixels of drift
 }
 
-// A colour transform that cannot leave the palette: for each bEGA colour, in
-// BEGA order, the index of the colour it becomes.
-Palette_Map :: [16]u8
+// A colour transform that cannot leave the palette: for each slot, the slot
+// it becomes. Sized for the most slots a game may have; a game's own map of
+// its sixteen is `palette_map_of` (every slot past them stays itself). The
+// zero value is the identity (see palette_map_same).
+Palette_Map :: [PALETTE_SLOTS_MAX]u8
 
 Ride_Phase :: enum {
 	None,
@@ -219,7 +221,15 @@ come_back :: proc(w: ^World) {
 // --- Palette maps ---
 
 palette_map_same :: proc() -> (m: Palette_Map) {
-	for i in 0 ..< 16 do m[i] = u8(i)
+	for i in 0 ..< PALETTE_SLOTS_MAX do m[i] = u8(i)
+	return
+}
+
+// A map of the sixteen bEGA slots, as a game writes one by hand: every slot
+// past them stays itself.
+palette_map_of :: proc(first: [16]u8) -> (m: Palette_Map) {
+	m = palette_map_same()
+	for v, i in first do m[i] = v
 	return
 }
 
@@ -228,11 +238,13 @@ palette_map_same :: proc() -> (m: Palette_Map) {
 // is plain greyscale; a gain above 1 is an eye that sees more than we do.
 palette_map_tones :: proc(tones: []u8, gain: f32 = 1) -> (m: Palette_Map) {
 	if len(tones) == 0 do return palette_map_same()
-	for c, i in BEGA {
+	// Every slot by the card's own colour for it: slots 0-15 are BEGA.
+	for i in 0 ..< PALETTE_SLOTS_MAX {
+		c := ega_colour(CARD_ORDER[i])
 		want := min(lightness(c) * gain, 1)
 		best, dist := tones[0], f32(2)
 		for t in tones {
-			if d := abs(lightness(BEGA[t]) - want); d < dist do best, dist = t, d
+			if d := abs(lightness(ega_colour(CARD_ORDER[t & 63])) - want); d < dist do best, dist = t, d
 		}
 		m[i] = best
 	}
@@ -394,8 +406,8 @@ RIDE_SHADER :: `#version 330
 in vec2 fragTexCoord;
 in vec4 fragColor;
 uniform sampler2D texture0;
-uniform vec3 from[16];
-uniform vec3 to[16];
+uniform vec3 from[64];
+uniform vec3 to[64];
 uniform float amount;
 uniform float cell;
 out vec4 finalColor;
@@ -406,10 +418,11 @@ void main() {
 	vec4 c = texture(texture0, fragTexCoord);
 	int best = 0;
 	float bd = 1e9;
-	for (int i = 0; i < 16; i++) {
+	for (int i = 0; i < 64; i++) {
 		vec3 d = c.rgb - from[i];
 		float dd = dot(d, d);
 		if (dd < bd) { bd = dd; best = i; }
+		if (dd == 0.0) break;
 	}
 	finalColor = vec4(to[best], c.a);
 }`
@@ -464,6 +477,7 @@ ride_shown :: proc(handover: f32) -> f32 {
 // closes it, or the harness's audit reads it).
 @(private)
 draw_ride_canvas :: proc(w: ^World) {
+	map_slots = assets_slots(w.assets) // the map shaders' keys, as draw_canvas
 	ride_draw_setup()
 	h := ride_host(w)
 
@@ -499,16 +513,11 @@ draw_ride_canvas :: proc(w: ^World) {
 @(private)
 draw_mapped :: proc(tex: rl.RenderTexture2D, m: Palette_Map, amount: f32) {
 	if amount <= 0 do return
-	from, to: [16][3]f32
-	for c, i in BEGA {
-		from[i] = {f32(c.r), f32(c.g), f32(c.b)} / 255
-		t := BEGA[m[i] & 15]
-		to[i] = {f32(t.r), f32(t.g), f32(t.b)} / 255
-	}
+	from, to := palette_map_uniforms(m)
 	a, cell := amount, f32(WIDTH) / 320 // one art pixel
 	s := ride_shader
-	rl.SetShaderValueV(s, rl.GetShaderLocation(s, "from"), &from, .VEC3, 16)
-	rl.SetShaderValueV(s, rl.GetShaderLocation(s, "to"), &to, .VEC3, 16)
+	rl.SetShaderValueV(s, rl.GetShaderLocation(s, "from"), &from, .VEC3, PALETTE_SLOTS_MAX)
+	rl.SetShaderValueV(s, rl.GetShaderLocation(s, "to"), &to, .VEC3, PALETTE_SLOTS_MAX)
 	rl.SetShaderValue(s, rl.GetShaderLocation(s, "amount"), &a, .FLOAT)
 	rl.SetShaderValue(s, rl.GetShaderLocation(s, "cell"), &cell, .FLOAT)
 	rl.BeginShaderMode(s)
@@ -520,21 +529,43 @@ draw_mapped :: proc(tex: rl.RenderTexture2D, m: Palette_Map, amount: f32) {
 // canvas. A peep's far half, as shapes. See peep.odin.
 @(private)
 draw_mapped_rect :: proc(tex: rl.RenderTexture2D, m: Palette_Map, src, dst: rl.Rectangle) {
-	from, to: [16][3]f32
-	for c, i in BEGA {
-		from[i] = {f32(c.r), f32(c.g), f32(c.b)} / 255
-		t := BEGA[m[i] & 15]
-		to[i] = {f32(t.r), f32(t.g), f32(t.b)} / 255
-	}
+	from, to := palette_map_uniforms(m)
 	a, cell := f32(1), f32(WIDTH) / 320
 	s := ride_shader
-	rl.SetShaderValueV(s, rl.GetShaderLocation(s, "from"), &from, .VEC3, 16)
-	rl.SetShaderValueV(s, rl.GetShaderLocation(s, "to"), &to, .VEC3, 16)
+	rl.SetShaderValueV(s, rl.GetShaderLocation(s, "from"), &from, .VEC3, PALETTE_SLOTS_MAX)
+	rl.SetShaderValueV(s, rl.GetShaderLocation(s, "to"), &to, .VEC3, PALETTE_SLOTS_MAX)
 	rl.SetShaderValue(s, rl.GetShaderLocation(s, "amount"), &a, .FLOAT)
 	rl.SetShaderValue(s, rl.GetShaderLocation(s, "cell"), &cell, .FLOAT)
 	rl.BeginShaderMode(s)
 	rl.DrawTexturePro(tex.texture, src, dst, {}, 0, rl.WHITE)
 	rl.EndShaderMode()
+}
+
+// How many slots the game being drawn has (its pixel limit): set when the
+// assets folder loads (a probe or a tool may draw before any frame), and by
+// draw_canvas and draw_ride_canvas, the two ways a room reaches the canvas
+// (the frame, the audit and the sight check all come through them). The map shaders take a texel to the nearest of these keys only,
+// so a sixteen-slot game is mapped exactly as it was before there were more.
+// Thread-local, so tests that load folders on other threads leave it be; 0,
+// before any load, is read as sixteen (palette_map_uniforms' clamp).
+@(private, thread_local) map_slots: int
+
+// A map as the shaders take it: each of the game's slot keys (`from`), and the
+// key of the slot it becomes (`to`). A key past the game's slots is put out of
+// reach, so no texel is ever taken to it.
+@(private)
+palette_map_uniforms :: proc(m: Palette_Map) -> (from, to: [PALETTE_SLOTS_MAX][3]f32) {
+	n := clamp(map_slots, PALETTE_SLOTS, PALETTE_SLOTS_MAX)
+	for i in 0 ..< PALETTE_SLOTS_MAX {
+		if i >= n {
+			from[i], to[i] = {9, 9, 9}, {0, 0, 0}
+			continue
+		}
+		c, t := slot_key(i), slot_key(int(m[i]) % n)
+		from[i] = {f32(c.r), f32(c.g), f32(c.b)} / 255
+		to[i] = {f32(t.r), f32(t.g), f32(t.b)} / 255
+	}
+	return
 }
 
 // The room the host is looking into, through its camera, into ride_view_tex.

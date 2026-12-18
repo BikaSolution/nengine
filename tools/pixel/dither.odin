@@ -418,8 +418,9 @@ canvas_mixer :: proc(c: ^Canvas, d: ^ne.Sprite_Data, x, y, width: f32) -> f32 {
 	cy += 18
 
 	buf: [64]rl.Color
-	swatches := ne.palette_swatches(d.mode, &buf)
+	swatches := ne.palette_swatches(d.mode, &buf, canvas_slots(c))
 	sw := canvas_swatch(c) if len(swatches) <= 16 else max(canvas_swatch(c) * 0.6, 8)
+	if d.mode == .BEGA && len(swatches) > 16 do sw = swatch_fit(c, width)
 	per_row := max(int(width / (sw + 2)), 1)
 
 	// The patterns through the palette, as the picture is; their frames not.
@@ -453,10 +454,10 @@ canvas_mixer :: proc(c: ^Canvas, d: ^ne.Sprite_Data, x, y, width: f32) -> f32 {
 // it is out of gamut. An offending colour is not an error — the file is the
 // truth — but it is something the person drawing should be able to see without
 // going looking.
-canvas_mode_line :: proc(d: ^ne.Sprite_Data) -> string {
+canvas_mode_line :: proc(d: ^ne.Sprite_Data, slots: int) -> string {
 	bad: [dynamic]u8
 	defer delete(bad)
-	ne.sprite_data_offenders(d, &bad)
+	ne.sprite_data_offenders(d, &bad, slots)
 	colours := len(d.palette) - 1
 	if len(bad) > 0 {
 		return fmt.tprintf("%v  %v colours, %v off-gamut", ne.palette_mode_name(d.mode), colours, len(bad))

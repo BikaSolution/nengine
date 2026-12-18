@@ -13,7 +13,7 @@ never judge a figure alone, and never only enlarged.
 Grounds: green, yellow, black, sand, grey, slot:N, or a hex colour like 806040. With --palette (a
 .palette file: the room's), every figure is drawn through it as the screen would show it, and so are
 the grounds that are slots (yellow and black are the slots the palette names so, under the card's
-names slots 14 and 0; slot:N, 0-15, any slot); green,
+names slots 14 and 0; slot:N, any of the palette's slots, the card's 64 without one); green,
 sand and grey are judging grounds and stay as they are. Stdlib + ImageMagick.
 """
 import argparse

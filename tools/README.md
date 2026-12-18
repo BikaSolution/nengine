@@ -19,10 +19,10 @@
 | `nart/background/` | `.sprite`, 320x200 | A room. The floor, objects and exits of the `.scene` that uses it are drawn over the art while you paint, so you don't put a wall across a doorway. Thirds and a horizon. Exports the `.png` the game loads. |
 | `nart/character/` | `.char` | A person: the ten standard poses plus as many extras as the character needs, sharing one palette, each with its own size and speed. |
 | `nart/cutscene/` | `.cut` | A room, a cast and cues on a clock. No pixels in it at all — see below. |
-| `nart/palette/` | `.palette` | The sixteen colours a screen shows: a slot each, its colour one of the card's sixty-four. See [Palettes](#palettes). |
+| `nart/palette/` | `.palette` | The colours a screen shows (sixteen in a game whose pixel holds 4 bits): a slot each, its colour one of the card's sixty-four. See [Palettes](#palettes). |
 
-**Every picture is drawn under a palette mode.** `bega` is the sixteen colours
-an EGA card came up in, `fega` any of the sixty-four it can make, `vga` six bits
+**Every picture is drawn under a palette mode.** `bega` is the game's own slots
+(at 4 bits, the sixteen colours an EGA card came up in), `fega` any of the sixty-four it can make, `vga` six bits
 a channel. New files start in bEGA, because the game this was written for is
 drawn in the sixteen and a constraint is the safer default: a palette can be
 widened later, but a colour already used across three rooms is work to take
@@ -139,8 +139,11 @@ below call it `mygame/assets/`.
 ## Palettes
 
 A picture is drawn in **slots**, and the screen it is on says what each slot
-looks like: sixteen of the card's sixty-four, one `.palette` file a screen
-(the engine's README, [Palettes](../README.md#palettes-sixteen-of-sixty-four-one-set-a-screen)).
+looks like: as many of the card's sixty-four as the game's pixel limit holds
+(sixteen at 4 bits), one `.palette` file a screen (the engine's README,
+[Palettes](../README.md#palettes-slots-of-sixty-four-one-set-a-screen)).
+The game's `assets/game.limits` gives that size; a picture in a game whose
+limits do not read opens as that fault, and every command below refuses it.
 nart shows a picture the way the screen will.
 
 **Seen through a palette.** The art, the colour swatches, the dither panel,
@@ -167,8 +170,8 @@ flag set), then line by line; a line that a later plain line always
 overrides is marked "never shown". The keys are in each editor's footer:
 `V` asks, `shift+V` steps to the next choice. The button names the palette
 first, then where it is from (`seen: dusk  (veranda night, when=lamps_lit)`),
-and the chooser shows each choice's sixteen with their slot and EGA numbers.
-Seen through anything but the card's own sixteen, each bEGA swatch carries
+and the chooser shows each choice's slots with their slot and EGA numbers.
+Seen through anything but the card's own colours, each bEGA swatch carries
 its slot number, since two slots may show one colour.
 
 A character is offered first the rooms that draw it (`obj ... char=<name>`),
@@ -184,7 +187,7 @@ The game around the picture is read when it opens: every `.palette` and
 ten) that holds an `assets` folder, so a picture in `<game>/review/x/` sees
 the game's rooms; else the one `--game <folder>` names (a game's folder, or
 its `assets`; a folder that is not there exits 1). A palette's size comes from one place,
-`pixel.game_palette_slots`, the engine's sixteen today. A room's palettes are listed with `room_palette_lines` and the one it
+`pixel.game_palette_slots`, read from the game's `game.limits`. A room's palettes are listed with `room_palette_lines` and the one it
 opens in is chosen with `room_palette`, so nart and the game cannot disagree
 about a borrowed light. The choice is a way of looking and is not saved: a
 picture holds slots.
@@ -212,12 +215,24 @@ NENGINE_HIDDEN=1 ./nart <file> --seen "<room> <light>" --shot out.png
 
 `sprite png` and `character png` need no window and go through the same
 choice (its own palette, else the default, else `--seen`'s), and say which.
+They refuse, as the game's load does, a picture with a slot past its game's
+size, and a game whose `default_palette` has no file. A picture whose game
+has no `game.limits` (a scratch copy outside any game) is 4-6: a slot past 15
+is refused with "no game.limits was found for this picture (4-6 assumed):
+give `--game <folder>`". The same goes for `nart mode` (refused before
+anything is snapped; a snap to bEGA with no file found says 4-6 was
+assumed), `ramp` and `dither` (a slot past 15 is no slot), `palette check`
+and `palette new` of a palette, and the editor: it opens such a picture, to
+be mended, but says so, and with `--shot` it exits 1 rather than shoot the
+high slots black. A picture's check also fails when its game's
+`default_palette` has no file. Messages name a game's `game.limits` from the
+working folder, or as `.../game.limits` outside it: never a home folder.
 
-**The palette editor.** `nart dusk.palette` opens one: the sixteen slots down
+**The palette editor.** `nart dusk.palette` opens one: the game's slots down
 the left, each with its colour, its EGA number and a box for what it is for;
 the card's sixty-four to the right, where one click gives the chosen slot that
 colour (left and right step through them); and every two slots dithered half
-and half, the tones the sixteen make between them. Saving writes the file
+and half, the tones the slots make between them. Saving writes the file
 through `palette_file_text`, so its comments stay where they were, and only
 when what it writes reads back through `parse_palette_file` as exactly this
 palette: a palette the game would refuse is never saved. A file that does not
@@ -226,19 +241,21 @@ read opens as its problem, not as a palette to overwrite.
 **Legends in slots.** A legend may name a slot by its number, `pal X 6`, or by
 its colour, `pal X 170,85,0,255`; the engine reads both as slot 6. A picture
 that names any slot by number is written back with every slot colour as its
-number; one written in RGBA stays in RGBA until `nart convert`. A new picture
-in bEGA is written in slots. Since a picture in slots shows no colour, `nart
+number; one written in RGBA stays in RGBA until `nart convert`, except a key
+of slot 16 or past, which is only a marker and is always written as its
+number. A new picture in bEGA is written in slots. Since a picture in slots shows no colour, `nart
 dither` and `nart ramp` take a slot's number as well as hex (`nart dither
-lamp.sprite 14 6 0.5`). A save through nart keeps the picture's comments where
-they stood.
+lamp.sprite 14 6 0.5`), and dither's "reads as" is the mix as the game's
+default palette shows it; it names a slot as `slot 6`. A `ramp` line holds keys, not what the screen
+shows. A save through nart keeps the picture's comments where they stood.
 
 | Command | What it does |
 | --- | --- |
-| `nart palette new <file.palette> [from.palette]` | a palette: the card's own sixteen, the slots not yet named (a name says what a slot is for in the game), or a copy of another under the new name |
-| `nart palette check [--slots] <file>...` | a `.palette` read as the game reads it (every slot once, numbers 0-63, its name its file's); or a picture's legends (each a slot in range, or transparent; a picture with pixels and no legend is a fault) and its `palette` line (one name, with a file under the game's assets, or a draft `.palette` beside a picture outside them: "a draft beside it: the game has no such palette yet"). With `--slots`, legends still written as RGBA are a fault too, one line a picture ("16 legend(s) are slots written as RGBA, first at line 9"): the gate once a game is converted. One line a file; exit 1 on any fault, with its line |
-| `nart convert [--dry] [--follow] <file>...` | a picture's RGBA legends written as slots, and nothing else in the file touched. Refused, the file untouched, when a colour is not one of the sixteen (the line, the key and the colour are named), when the result would not load as the same picture, pixel for pixel, or when the path is a link (in a linked scratch copy it would write the live game's file; `--follow` writes through it) |
+| `nart palette new <file.palette> [from.palette]` | a palette: the card's own colours as many as the game has slots (`palette_card`), the slots not yet named (a name says what a slot is for in the game), or a copy of another under the new name; a palette of a smaller game is carried over whole, the slots past it the card's own ("slots 16-31 from the card's own") |
+| `nart palette check [--slots] <file>...` | a `game.limits` file read as the engine reads it (`ok, limits 4-6: 16 slots, ...`; a `default_palette` the game has no file for fails with its line); a `.palette` read as the game reads it (every slot of the game's size once, numbers 0-63, its name its file's); or a picture's legends (each a slot in range, or transparent; a picture with pixels and no legend is a fault) and its `palette` line (one name, with a file under the game's assets, or a draft `.palette` beside a picture outside them: "a draft beside it: the game has no such palette yet"). With `--slots`, legends still written as RGBA are a fault too, one line a picture ("16 legend(s) are slots written as RGBA, first at line 9"): the gate once a game is converted. One line a file; exit 1 on any fault, with its line |
+| `nart convert [--dry] [--follow] <file>...` | a picture's RGBA legends written as slots, and nothing else in the file touched. Refused, the file untouched, when a colour is not one of the game's slots (the line, the key and the colour are named), when the result would not load as the same picture, pixel for pixel, or when the path is a link (in a linked scratch copy it would write the live game's file; `--follow` writes through it) |
 | `nart palette sheet <room> [out.png] [--scale N] [--with <char>,...] [--flags <flag>,...] [--try <light>=<file.palette>]` | one picture of the room in each light it has (painted, or given a `palette` line), through each of that light's palettes: the painting, the sprite objects whose `when=` holds with the row's flags (and `--flags`) set, back to front as the room draws them, and its people beside it, each on the sheet's ground and on a strip of the room at its floor, names under them. `--with` adds a person, `--try` a row through a draft palette. Each row's line says how many sprite objects wait on a flag that row has not set, and a last line names those flags (`flags this room's objects wait on, set in no row: lamps_lit (give --flags)`). A room is found by its name under the working folder's games, else in the game the working folder is in; a room's name found in two games is refused: name its `.scene`, or give `--game` |
-| `nart dither <file> <from> <with> <ratio>` / `nart ramp <file> <name> <colour>...` | a colour is a slot's number (0-15) or six-digit hex |
+| `nart dither <file> <from> <with> <ratio>` / `nart ramp <file> <name> <colour>...` | a colour is a slot's number (0 to the game's last slot) or six-digit hex |
 
 ```sh
 just art palette check mygame/assets/palettes/*.palette

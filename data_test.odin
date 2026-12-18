@@ -277,7 +277,7 @@ a_character_survives_saving_and_loading :: proc(t: ^testing.T) {
 
 	c := character_new("potato", 4, 3)
 	defer character_destroy(&c)
-	front := character_add_part(&c, "front", 1)
+	front := character_add_part(&c, "front", PALETTE_SLOTS, 1)
 	append(&front.data.palette, Palette_Entry{'#', {10, 20, 30, 255}})
 	sprite_data_at(&front.data, 0, 0, 0)^ = 1
 
@@ -289,7 +289,7 @@ a_character_survives_saving_and_loading :: proc(t: ^testing.T) {
 	// which is what a pose pasted in from another character looks like. The
 	// two parts now disagree about what index 1 means, and saving has to
 	// renumber one of them.
-	walk := character_add_part(&c, "walk_left", 2, 8)
+	walk := character_add_part(&c, "walk_left", PALETTE_SLOTS, 2, 8)
 	clear(&walk.data.palette)
 	append(&walk.data.palette, Palette_Entry{'.', {0, 0, 0, 0}})
 	append(&walk.data.palette, Palette_Entry{'#', {90, 80, 70, 255}})

@@ -3,6 +3,7 @@ package nengine
 import "core:os"
 import "core:strings"
 import "core:testing"
+import rl "vendor:raylib"
 
 @(private = "file")
 LOOKS := [?]Glance {
@@ -320,6 +321,39 @@ tones_stay_in_the_palette :: proc(t: ^testing.T) {
 	testing.expect_value(t, keen[8], 7) // dark grey, seen by a night animal, is light
 	testing.expect_value(t, keen[0], 0) // and black is still black
 	testing.expect_value(t, palette_map_same()[9], 9)
+}
+
+// A map covers every slot a game may have: a game's map of its sixteen
+// leaves every slot past them as it is, a tone map greys them as it greys the
+// sixteen, and the shaders take a texel only to the game's own keys, so a
+// sixteen-slot game is mapped exactly as before there were more.
+@(test)
+a_map_covers_the_games_slots :: proc(t: ^testing.T) {
+	for c, i in BEGA do testing.expect_value(t, ega_colour(CARD_ORDER[i]), c) // tones of the sixteen are as they were
+	hand := palette_map_of({0, 1, 2, 1, 4, 1, 6, 8, 8, 1, 2, 3, 12, 5, 6, 7})
+	testing.expect_value(t, hand[3], 1)
+	for i in 16 ..< PALETTE_SLOTS_MAX do testing.expect_value(t, hand[i], u8(i))
+	greys := palette_map_tones({0, 8, 7, 15})
+	for m in greys do testing.expect(t, m == 0 || m == 8 || m == 7 || m == 15)
+	testing.expect_value(t, greys[63], 15) // EGA 55, a pale yellow, greys to white: a slot past 15 is greyed, not kept
+
+	key :: proc(c: rl.Color) -> [3]f32 {return {f32(c.r), f32(c.g), f32(c.b)} / 255}
+	old := map_slots
+	defer map_slots = old
+	map_slots = PALETTE_SLOTS
+	from, to := palette_map_uniforms(hand)
+	for i in 0 ..< 16 {
+		testing.expect_value(t, from[i], key(BEGA[i]))
+		testing.expect_value(t, to[i], key(BEGA[hand[i]]))
+	}
+	for i in 16 ..< PALETTE_SLOTS_MAX do testing.expect_value(t, from[i], [3]f32{9, 9, 9}) // out of reach
+	map_slots = 32
+	from, to = palette_map_uniforms(hand)
+	testing.expect_value(t, from[20], key(SLOT_KEYS[20]))
+	testing.expect_value(t, to[20], key(SLOT_KEYS[20])) // kept
+	testing.expect_value(t, from[40], [3]f32{9, 9, 9})
+	from, to = palette_map_uniforms(greys)
+	testing.expect_value(t, to[20], key(BEGA[greys[20]]))
 }
 
 @(test)

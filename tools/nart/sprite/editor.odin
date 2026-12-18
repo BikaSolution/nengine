@@ -39,7 +39,7 @@ open :: proc(e: ^Editor, path: string, w: i32 = 16, h: i32 = 16) -> bool {
 	if data, ok := ne.load_sprite_data(path); ok {
 		e.data = data
 	} else {
-		e.data = px.new_data(px.asset_base(path), w, h, 1) // bEGA, in slots, as `sprite new` makes it
+		e.data = px.new_data(px.asset_base(path), w, h, 1, px.DEFAULT_MODE, px.game_palette_slots(px.game_assets(path))) // bEGA, in slots, as `sprite new` makes it
 		e.dirty = true
 	}
 	px.canvas_seen_open(&e.canvas, path, e.data.own_palette)
@@ -106,7 +106,7 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 		if ui.paste_pressed() {
 			sprite_mark(e)
 			at := px.canvas_selection(&e.canvas, &e.data)
-			if px.clip_paste(&e.data, e.frame, at[0], at[1]) {
+			if px.clip_paste(&e.data, e.frame, at[0], at[1], px.canvas_slots(&e.canvas)) {
 				e.dirty, e.preview.stale, e.canvas.stale = true, true, true
 				ui.say(status, "pasted %v x %v", px.clipboard.w, px.clipboard.h)
 			} else {
@@ -150,7 +150,7 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 	leaving := ui.back_button() && ui.leave_request(e.dirty, ui.file_of(e.path))
 	title := fmt.tprintf("%v  %vx%v  frame %v/%v%v", e.data.name, e.data.w, e.data.h,
 		e.frame + 1, e.data.frames, "  *" if e.dirty else "")
-	mode_line := px.canvas_mode_line(&e.data)
+	mode_line := px.canvas_mode_line(&e.data, px.canvas_slots(&e.canvas))
 	ui.label(ui.BACK_W, 11, title)
 	ui.label(ui.BACK_W, 26, mode_line, ui.DIM, ui.SMALL)
 	px.canvas_seen_bar(&e.canvas, side_x, f32(ui.BACK_W + max(ui.measure(title), ui.measure(mode_line, ui.SMALL))))
@@ -264,7 +264,7 @@ PNG_SCALE :: 3.2
 
 // Used by the CLI: make a blank sprite file without opening a window.
 write_blank :: proc(path, name: string, w, h, frames: i32, mode := px.DEFAULT_MODE) -> bool {
-	d := px.new_data(name, w, h, frames, mode)
+	d := px.new_data(name, w, h, frames, mode, px.game_palette_slots(px.game_assets(path)))
 	defer ne.sprite_data_destroy(&d)
 	return ne.save_sprite_data(&d, path)
 }

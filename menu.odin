@@ -271,7 +271,7 @@ menu_palette_words :: proc(m: ^Menu, dusk: f32, assets: ^Assets) -> string {
 		_, d := palette_default(assets)
 		name = fmt.tprintf("(default: %v)", d if d != "" else "built in")
 	}
-	return fmt.tprintf("%v: %v", name, palette_text(menu_palette(m, dusk, assets)))
+	return fmt.tprintf("%v: %v", name, palette_text(menu_palette(m, dusk, assets), size = assets_slots(assets)))
 }
 
 @(private)

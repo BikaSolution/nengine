@@ -6,7 +6,7 @@
 //     background/  .sprite   a room, 320x200, with its floor drawn over it
 //     character/   .char     a person: ten poses sharing one palette
 //     cutscene/    .cut      a room, a cast, and cues on a clock
-//     palette/     .palette  the sixteen colours a screen shows
+//     palette/     .palette  the colours a screen shows, one a slot
 //
 // They are one program rather than four because they share a clipboard and a
 // palette, and copying a patch of pixels out of a sprite and into a character
@@ -101,6 +101,7 @@ main :: proc() {
 	}
 
 	flags := ui.parse_flags(args[:])
+	pixel.seen_shot = flags.shot != ""
 	app := App{}
 
 	// A file to open, a folder to go looking in, or neither.
@@ -182,12 +183,13 @@ colour            (.sprite and .char alike)
   ramp <file> remove <name>
   dither <file> <from> <with> <ratio> [pattern]
                                      make a flat colour a dither of two
-                                     (a colour: a slot, 0-15, or hex AA5500)
+                                     (a colour: a slot of the game's, or hex AA5500)
 
 palette           (nengine's README, "Palettes")
-  palette new <file.palette> [from.palette]  the card's own sixteen, or a copy
-  palette check [--slots] <file>...  a .palette, or a picture's legends and its
-                                     palette line: slots in range, names known
+  palette new <file.palette> [from.palette]  the card's own colours, or a copy
+  palette check [--slots] <file>...  a .palette, a game.limits, or a picture's
+                                     legends and its palette line: slots in the
+                                     game's range, names known
                                      (--slots: an RGBA legend is a fault too)
   palette sheet <room> [out.png] [--scale N] [--with <char>,...]
           [--flags <flag>,...] [--try <light>=<file.palette>]
@@ -196,11 +198,15 @@ palette           (nengine's README, "Palettes")
                                      people beside it (people's tint not applied)
   convert [--dry] [--follow] <file>... a picture's RGBA legends as slots (pal X 6),
                                      nothing else changed; refused if a colour
-                                     is not one of the sixteen, or the file is
+                                     is not one of the game's slots, or the file is
                                      a link (--follow writes through it)
-  nart <file.palette>                edit one: 16 of the 64, slot names, pairs
+  nart <file.palette>                edit one: its slots from the 64, names, pairs
 
-  bega  the sixteen an EGA card came up in
+  A game's limits are its assets folder's game.limits: pixel_limit 4, 5 or 6
+  (16, 32 or 64 slots) and palette_limit 6 (the card's 64). Every command
+  sizes its palettes and slots by them.
+
+  bega  the game's slots (the sixteen an EGA card came up in, at 4 bits)
   fega  any of the sixty-four it can make
   vga   six bits a channel
 
@@ -573,7 +579,9 @@ character_part_cmd :: proc(args: []string) -> bool {
 		frames := i32(max(ui.num(args, 3, 1), 1))
 		fps: f32 // a pose can be slower than one frame a second, so not ui.num
 		if len(args) > 4 do fps = ui.to_f32(args[4])
-		ne.character_add_part(&c, name, frames, fps)
+		slots, fault := game_slots_or_fault(path)
+		if fault != "" do return ui.fail("character part add: its game's %v", fault)
+		ne.character_add_part(&c, name, slots, frames, fps)
 		if !ne.save_character(&c, path) do return ui.fail("character part add: could not write %v", path)
 		fmt.printfln("%v: %v, %v frame(s)%v, blank", path, name, frames,
 			fmt.tprintf(" at %v fps", fps) if fps > 0 else "")

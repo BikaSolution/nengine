@@ -37,19 +37,20 @@ Assets :: struct {
 	cuts:    map[string]Cutscene,      // cutscenes, by file name. See play_cutscene
 	depths:  map[string]Depth_Map,     // .depth: a backdrop's or a sprite's depth map. See priority.odin
 	solids:  map[string]Solid_Map,     // .solid: a backdrop's solid map
-	// .palette: what the sixteen slots look like on a screen, by name
-	// (palette.odin). A file that would not load is a line in
+	// .palette: what the slots look like on a screen, by name (palette.odin).
+	// A file that would not load, a picture with a slot past the game's
+	// limit, or a limits file that does not read is a line in
 	// palette_problems, and load_scenes fails on the first.
 	palettes:         map[string]Named_Palette,
 	palette_problems: [dynamic]string,
-	// How many slots this game's palettes have: 0 is PALETTE_SLOTS (sixteen).
-	// Set before loading the folder; every .palette must give exactly these.
-	// Only sixteen (CANVAS_SLOTS) loads until SLOT_KEYS is built.
-	palette_slots:    int,
-	// The palette a screen that names none is shown in, by name: "" is the
-	// game's `default.palette` if it has one, else the card's own sixteen
-	// (palette_default). A name with no file fails the load.
-	palette_default:  string,
+	limits_broken:    bool, // the folder's game.limits did not read: its sizes are not checked
+	// The game's limits (limits.odin), read by assets_load_folder from the
+	// folder's `game.limits` before anything else in it: how many slots its
+	// pictures and palettes have (limits_slots; every .palette gives exactly
+	// these), and the palette a screen that names none is shown in
+	// (`default_palette`, palette_default; a name with no file fails the
+	// load). The zero value is 4-6 with the default rule.
+	limits:           Limits,
 }
 
 // The file a sound of a name plays from: of its .qoa, .ogg and .wav, the
@@ -74,6 +75,7 @@ assets_destroy :: proc(a: ^Assets) {
 		delete(name)
 	}
 	delete(a.palettes)
+	limits_destroy(&a.limits)
 	for p in a.palette_problems do delete(p)
 	delete(a.palette_problems)
 	for name, t in a.images {
@@ -178,12 +180,33 @@ assets_loop :: proc(a: ^Assets, name: string) -> ^Loop {
 //
 // Folders are only for keeping things findable — a file goes in under its own
 // name wherever it sits, so `sprites/lamp.sprite` is just "lamp".
+//
+// The folder's `game.limits` (limits.odin), if it has one, is read first: the
+// slots every picture and palette in it is held to. One that does not read is
+// a palette problem, and the folder loads at the defaults.
 assets_load_folder :: proc(a: ^Assets, dir: string, sprite_scale: f32 = 1) -> (loaded: int) {
+	// A second folder with a limits file of its own replaces the first's, after
+	// the first folder's pictures were held to the old size: a game has one
+	// assets folder and one file, at its root.
+	if l, problem, found, ok := read_game_limits(dir); !ok {
+		// The first problem, and the only one: no palette or picture of the
+		// folder is held to a size nobody set (limits_broken).
+		fmt.eprintfln("limits: %v", problem)
+		inject_at(&a.palette_problems, 0, strings.clone(fmt.tprintf("limits: %v", problem)))
+		a.limits_broken = true
+	} else if found {
+		limits_destroy(&a.limits)
+		a.limits = l
+	}
 	loaded = assets_scan_folder(a, dir, sprite_scale)
 	for name, f in a.audio {
 		if name in a.sounds || !strings.has_suffix(f.path, ".wav") do continue
 		if secs, known := audio_file_seconds(f.path); known && secs <= LONG_SOUND_SECS do assets_sound(a, name)
 	}
+	// The map shaders' keys (ride.odin), known from here: a probe or a tool
+	// may draw a tinted room before any frame. draw_canvas and
+	// draw_ride_canvas set it again, for the assets they draw.
+	map_slots = limits_slots(a.limits)
 	return
 }
 
@@ -358,7 +381,7 @@ sprite_data_new :: proc(name: string, w, h, frames: i32) -> Sprite_Data {
 }
 
 // Sets which colours a picture is allowed, and for bEGA seeds the palette with
-// all sixteen of them.
+// all of the game's slots (`slots`, its pixel limit: sixteen unless it says).
 //
 // bEGA is seeded because sixteen is few enough to write out, and the payoff is
 // that a picture which starts in bEGA has the same colour in the same slot as
@@ -370,10 +393,10 @@ sprite_data_new :: proc(name: string, w, h, frames: i32) -> Sprite_Data {
 // them for colours nobody used, is what the editors used to do with their
 // thirty-two, and it was never worth it: a palette should be what the picture
 // is made of.
-sprite_data_set_mode :: proc(d: ^Sprite_Data, mode: Palette_Mode) {
+sprite_data_set_mode :: proc(d: ^Sprite_Data, mode: Palette_Mode, slots: int) {
 	d.mode = mode
 	if mode != .BEGA do return
-	for c in BEGA {
+	for c in SLOT_KEYS[:clamp(slots, 1, CANVAS_SLOTS)] {
 		if _, have := sprite_data_slot_of(d, c); have do continue
 		append(&d.palette, Palette_Entry{palette_char(len(d.palette) - 1), c})
 	}
@@ -394,11 +417,11 @@ sprite_data_slot_of :: proc(d: ^Sprite_Data, c: rl.Color) -> (u8, bool) {
 // will draw, and a loader that threw the picture away instead would lose work
 // over a rule about authoring. The tools show this and offer to snap; nothing
 // here decides for anybody.
-sprite_data_offenders :: proc(d: ^Sprite_Data, into: ^[dynamic]u8) {
+sprite_data_offenders :: proc(d: ^Sprite_Data, into: ^[dynamic]u8, slots: int) {
 	clear(into)
 	for p, i in d.palette {
 		if i == 0 do continue // slot 0 is transparent by construction
-		if !palette_mode_allows(d.mode, p.color) do append(into, u8(i))
+		if !palette_mode_allows(d.mode, p.color, slots) do append(into, u8(i))
 	}
 }
 
@@ -408,14 +431,14 @@ sprite_data_offenders :: proc(d: ^Sprite_Data, into: ^[dynamic]u8) {
 // several tones that all snap to the same bEGA one — so the pixels are remapped
 // onto the surviving slots and the duplicates go. Returns how many colours the
 // picture came out with.
-sprite_data_snap_to_mode :: proc(d: ^Sprite_Data) -> int {
+sprite_data_snap_to_mode :: proc(d: ^Sprite_Data, slots: int) -> int {
 	remap := make([]u8, len(d.palette), context.temp_allocator)
 	fresh := make([dynamic]Palette_Entry, context.temp_allocator)
 	append(&fresh, Palette_Entry{'.', {0, 0, 0, 0}})
 
 	for p, i in d.palette {
 		if i == 0 do continue
-		want := palette_mode_snap(d.mode, p.color)
+		want := palette_mode_snap(d.mode, p.color, slots)
 		found := false
 		for have, hi in fresh {
 			if have.color == want {
@@ -723,13 +746,35 @@ sprite_data_to_image :: proc(d: ^Sprite_Data, scale: f32 = 1) -> rl.Image {
 }
 
 // Load a .sprite straight onto the GPU and into the table under its name.
+// One with a legend past the game's pixel limit is not loaded, and is a
+// palette problem (assets_slots_held).
 assets_load_sprite :: proc(a: ^Assets, path: string, scale: f32 = 1) -> bool {
 	d, ok := load_sprite_data(path)
 	if !ok do return false
 	defer sprite_data_destroy(&d)
+	if !assets_slots_held(a, path, .Sprite, d.palette[:]) do return false
 	if a.sprites == nil do a.sprites = make(map[string]Sprite)
 	a.sprites[strings.clone(d.name)] = sprite_data_to_sprite(&d, scale)
 	return true
+}
+
+// Whether every colour of a picture's legends is within the game's slots (its
+// pixel limit). A slot past them is a palette problem, with the file and the
+// line (legend_past_limit), for load_scenes to fail on: a key the game's
+// palettes do not give would reach the canvas and show black.
+assets_slots_held :: proc(a: ^Assets, path: string, kind: Picture_Kind, legends: []Palette_Entry) -> bool {
+	// A limits file that did not read is the one fault said: nothing is held
+	// to a size nobody set (the load fails on it anyway).
+	if a.limits_broken do return true
+	over := false
+	for e in legends do if _, past := slot_past_limit(e.color, a.limits); past do over = true
+	if !over do return true
+	text, _ := read_data_file(path)
+	at := legend_past_limit(text, kind, a.limits)
+	problem := fmt.tprintf("%v: %v", path, at if at != "" else fmt.tprintf("a legend is past this game's %v slots", assets_slots(a)))
+	fmt.eprintfln("palette: %v", problem)
+	append(&a.palette_problems, strings.clone(problem))
+	return false
 }
 
 // The other direction: a drawn image becomes pixel data you can save as a
@@ -827,8 +872,10 @@ legend_is_slot :: proc(words: []string) -> bool {
 // a colour that is a slot, opaque, is written as its number (`pal X 6`);
 // anything else, transparent and translucent included, as RGBA.
 legend_text :: proc(b: ^strings.Builder, p: Palette_Entry, slots: bool, after := "") {
-	if slots && p.color.a == 255 {
-		if s, is_slot := palette_slot(p.color); is_slot {
+	// A key of slot 16 or past is no colour anybody chose, only a marker for
+	// its slot: it is always written as the slot's number.
+	if p.color.a == 255 {
+		if s, is_slot := palette_slot(p.color); is_slot && (slots || s >= PALETTE_SLOTS) {
 			fmt.sbprintf(b, "pal %c %v", rune(p.ch), s)
 			line_end(b, after)
 			return
