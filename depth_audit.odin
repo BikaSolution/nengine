@@ -402,6 +402,8 @@ depth_case :: proc(w: ^World, args: []string) -> string {
 		}
 		if out != "" {
 			img := rl.ImageCopy(with)
+			// As the player would see it, the counting done: then the marks.
+			palette_apply(&img, picture_palette(w, sc))
 			c := ([^]rl.Color)(img.data)
 			for i in 0 ..< W * int(with.height) {
 				if c1[i] != c0[i] && c3[i] == c2[i] do c[i] = {255, 0, 255, 255}

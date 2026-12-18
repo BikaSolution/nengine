@@ -20,6 +20,8 @@ BEGA = {
     '&': (85, 85, 85), '$': (85, 85, 255), '@': (85, 255, 85), 'A': (85, 255, 255),
     'B': (255, 85, 85), 'C': (255, 85, 255), 'D': (255, 255, 85), 'E': (255, 255, 255),
 }
+# The same sixteen in slot order: slot i is SLOTS[i] (nengine palette.odin, slot_key).
+SLOTS = list(BEGA.values())
 # Grounds to judge figures on: a mid green, the speech-box yellow, black, light sand.
 GROUNDS = {'green': (96, 140, 96), 'yellow': (255, 255, 85), 'black': (0, 0, 0),
            'sand': (220, 214, 190), 'grey': (96, 96, 96)}
@@ -28,6 +30,45 @@ GROUNDS = {'green': (96, 140, 96), 'yellow': (255, 255, 85), 'black': (0, 0, 0),
 class Char:
     def __init__(self, name, w, h, pal, parts, comments):
         self.name, self.w, self.h, self.pal, self.parts, self.comments = name, w, h, pal, parts, comments
+
+
+def pal_colour(line):
+    """A `pal` line's key and colour, read as nengine reads it (asset_file.odin, palette_colour).
+
+    The colour is the first word after the key, a lone `#` before it skipped (the old hand-written
+    separator): `pal o # 86,42,30,255` is that RGBA colour; `pal X n` is slot n (0-15) as stored, and
+    anything after the number must be a comment (`pal b 6 # was 12` is slot 6; `pal b 6 7` has no
+    colour). No colour raises ValueError, as the engine fails the file: never a silent transparent.
+    -> (key, (r, g, b)).
+    """
+    words = line.split()[1:]
+    if not words:
+        raise ValueError('no key on %r' % line)
+    key, rest = words[0], words[1:]
+    if rest and rest[0] == '#':
+        rest = rest[1:]
+    if rest and ',' in rest[0]:
+        for w in words[1:]:
+            parts = w.split(',')
+            if len(parts) >= 4 and all(p.strip().lstrip('-').isdigit() for p in parts[:4]):
+                return key, tuple(int(p) for p in parts[:3])
+    elif rest and rest[0].isdigit() and int(rest[0]) < len(SLOTS) and (len(rest) == 1 or rest[1].startswith('#')):
+        return key, SLOTS[int(rest[0])]
+    raise ValueError('pal %s: no colour on %r' % (key, line))
+
+
+def _check_pal_colour():
+    """The legends the engine's test holds (screen_palette_test.odin), read the same way here."""
+    brown = SLOTS[6]
+    for line, want in [('pal b 6 # was 12', brown), ('pal b 6 # brown, dark', brown), ('pal b # 6', brown),
+                       ('pal b 6', brown), ('pal o # 86,42,30,255', (86, 42, 30)), ('pal . 0,0,0,0', (0, 0, 0)),
+                       ('pal b 6 7', None), ('pal b 16', None), ('pal b # brown', None), ('pal b', None),
+                       ('pal b #', None), ('pal b 1,2', None)]:
+        try:
+            got = pal_colour(line)[1]
+        except ValueError:
+            got = None
+        assert got == want, (line, got, want)
 
 
 def read_char(path):
@@ -42,7 +83,11 @@ def read_char(path):
         elif l.startswith('size ') and W is None:
             W, H = map(int, l.split()[1:3])
         elif l.startswith('pal '):
-            pal[l[4]] = tuple(int(v) for v in l[6:].split(','))[:3]
+            try:
+                key, rgb = pal_colour(l)
+            except ValueError as e:
+                raise ValueError('%s: line %d: %s' % (path, i + 1, e)) from None
+            pal[key[0]] = rgb
         elif l.startswith('part '):
             a = l.split()
             kv = dict(x.split('=') for x in a[2:] if '=' in x)

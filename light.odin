@@ -40,6 +40,22 @@ Light :: enum u8 {
 	Sunrise,
 }
 
+// A light as a file writes it ("night"), and back.
+light_word :: proc(l: Light) -> string {
+	switch l {
+	case .Day:     return "day"
+	case .Sunset:  return "sunset"
+	case .Night:   return "night"
+	case .Sunrise: return "sunrise"
+	}
+	return "day"
+}
+
+light_from_word :: proc(word: string) -> (Light, bool) {
+	for l in Light do if strings.equal_fold(light_word(l), word) do return l, true
+	return .Day, false
+}
+
 // The file-name suffix for a light's painting: "" for day.
 LIGHT_SUFFIX := [Light]string {
 	.Day     = "",

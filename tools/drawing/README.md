@@ -14,7 +14,7 @@ run from anywhere.
 ## The scripts
 
 | Folder | Script | What it gives you | Example |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `figures/` | `human_proportions_guide.py` | Where an adult's joints, widths and depths fall on a standing figure of a given height, head count, sex and build, from measured body data (ANSUR II). Prints every row; draws a labelled guide mannequin **front and side** (upright: head balanced over the neck on one plumb line; chest, waist, seat and foot depths); for women the **bust** in profile and front by the approved rule (`--bust none/small/base/mid`); can write both views as a `.char` (parts `front`, `right`) or text grid to draw over. | `examples/human_proportions_f82.png` (woman, front and side), `..._m96_slim.png`, `..._m88_heavy.png` |
 | `figures/` | `face_proportions_guide.py` | A blank **mannequin head** for a portrait, front and profile, with no features: the construction lines (thirds, eye line, the five eye widths, pupils, nose base, mouth corners, ears from brow to nose base, profile depth, the neck joined into the shoulders) drawn over it in the PNG; the `.char`/`.txt` hold the blank head to draw over. `--third` sets the size (10-13 px for a 60x72 portrait). | `examples/face_proportions_t11.png` |
 | `review/` | `compare_sheet.py` | A labelled side-by-side sheet of figures or portraits at several scales on a chosen ground. Put new work beside the approved references and the file it replaces, at 1x and enlarged. | `examples/compare_sheet.png` |
@@ -28,7 +28,9 @@ run from anywhere.
 smoke test: run it after changing any script.
 
 ## Adding a script
+
 A script belongs here only when it is:
+
 1. **Universal:** it can be described without naming a game, a person, a place or a picture.
 2. **Proven:** its output was confirmed on real work (art that was approved, a check that caught real
    faults, a guide whose numbers match approved figures).

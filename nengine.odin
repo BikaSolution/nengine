@@ -73,6 +73,7 @@ init :: proc(title: cstring, canvas_width: i32 = 1024, canvas_height: i32 = 640,
 }
 
 shutdown :: proc() {
+	screen_pass_shutdown()
 	ride_draw_shutdown()
 	sprite_draw_shutdown()
 	depth_draw_shutdown()
@@ -171,7 +172,7 @@ draw :: proc(w: ^World) {
 	}
 	begin_canvas()
 	draw_canvas(w)
-	end_canvas(w.shake, w.time)
+	end_canvas(w.shake, w.time, screen_palette_now(w))
 }
 
 // Everything draw puts into the canvas when she is not riding: the room, a
@@ -253,14 +254,16 @@ draw_card :: proc(text: string, alpha: f32) {
 }
 
 // Everything between these two draws into the canvas. end_canvas stretches
-// it over the window, shaking it if asked.
+// it over the window, shaking it if asked, through the screen's palette: the
+// canvas holds slots, and this is where each is shown as the palette says
+// (screen_palette.odin). Any colour that is not a slot passes unchanged.
 @(private)
 begin_canvas :: proc() {
 	rl.BeginTextureMode(target)
 }
 
 @(private)
-end_canvas :: proc(shake: f32 = 0, time: f32 = 0) {
+end_canvas :: proc(shake: f32 = 0, time: f32 = 0, palette := PALETTE_DEFAULT) {
 	rl.EndTextureMode()
 
 	rl.BeginDrawing()
@@ -273,7 +276,10 @@ end_canvas :: proc(shake: f32 = 0, time: f32 = 0) {
 		dst.x += math.sin(time * 97) * wobble
 		dst.y += math.cos(time * 83) * wobble
 	}
+	screen_pass_begin(palette)
 	rl.DrawTexturePro(target.texture, src, dst, {0, 0}, 0, rl.WHITE)
+	screen_pass_end()
+	if screen_grab != nil do screen_grab^ = rl.LoadImageFromScreen() // !palette's window line
 	rl.EndDrawing()
 
 	// Anything allocated with context.temp_allocator this frame is thrown away here.

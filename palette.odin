@@ -8,9 +8,11 @@ import rl "vendor:raylib"
 
 // Which colours a picture is allowed, and which exact ones they are.
 //
-// A mode is a constraint on *authoring*, not a rendering mode. The file still
-// stores plain RGBA and the game still draws it without knowing or caring, so
-// nothing in here costs a frame. What a mode does is stop a picture quietly
+// A mode is a constraint on *authoring*, not a rendering mode. The file stores
+// its colours through a legend (`pal X 170,85,0,255`, or a slot, `pal X 6`),
+// and what it draws is the sixteen bEGA colours, which are also the sixteen
+// *slots* of a screen's palette (see "Palettes" below): the screen decides
+// what each slot looks like. What a mode does is stop a picture quietly
 // acquiring a colour the rest of the game cannot use — which is the failure
 // you only notice three rooms later, when one lamp is the wrong yellow and
 // you cannot say which afternoon it happened.
@@ -87,7 +89,8 @@ BEGA := [16]rl.Color {
 	{0xFF, 0xFF, 0xFF, 255}, // 15 white
 }
 
-// The DAC index of each of the sixteen, in the same order.
+// The DAC index of each of the sixteen, in the same order. This is also the
+// default palette (PALETTE_DEFAULT), the one every slot looks as stored in.
 BEGA_INDICES := [16]u8{0, 1, 2, 3, 4, 5, 20, 7, 56, 57, 58, 59, 60, 61, 62, 63}
 
 // What to call them in a tool, so a status line can say "brown" rather than
@@ -443,4 +446,320 @@ ramp_named :: proc(ramps: []Ramp, name: string) -> ^Ramp {
 		if r.name == name do return &r
 	}
 	return nil
+}
+
+// --- Palettes: what the slots look like on one screen ---
+//
+// An EGA card shows sixteen colours at a time, each one of its sixty-four,
+// and a game sets the sixteen for each screen: a dusk street, a lamplit room
+// and a moonlit yard each get their own.
+//
+// Here, a picture is drawn in *slots*. A slot is one of the sixteen bEGA
+// colours: BEGA[i] is slot i, and every picture already stores only these.
+// The canvas holds slots, and one last pass (screen_palette.odin) shows slot i
+// as `ega_colour(palette[i])`. Any other colour on the canvas passes through
+// that pass unchanged (`!palette audit` lists them). Under the default palette
+// every slot looks exactly as it is stored.
+//
+// A palette is one EGA number, 0 to 63, a slot, in slot order. How many slots
+// a palette has is one named value, PALETTE_SLOTS (sixteen, as the card had);
+// the type holds up to PALETTE_SLOTS_MAX, so a later game may be given more
+// (`Assets.palette_slots`) without the files or the shader changing shape.
+// The canvas can hold only CANVAS_SLOTS of them today: slot i is BEGA[i].
+Palette :: [PALETTE_SLOTS_MAX]u8
+
+// The most slots any palette may have: every colour the card can make.
+PALETTE_SLOTS_MAX :: 64
+
+// How many slots a palette has, unless a game says otherwise.
+PALETTE_SLOTS :: 16
+
+// How many slots the canvas can tell apart: the colours a slot is drawn in
+// (BEGA). A slot past these needs a colour of its own on the canvas first.
+// Until that table (SLOT_KEYS) is built, a game's palettes have exactly
+// these (assets_load_palette refuses any other Assets.palette_slots).
+CANVAS_SLOTS :: len(BEGA)
+
+// The colour slot `i` is held as on the canvas: its key. Every reader of the
+// canvas (the pass, palette_slot, a `pal X n` legend) goes through this one
+// table, so giving a game more slots changes one place.
+slot_key :: proc(i: int) -> rl.Color {
+	return BEGA[i]
+}
+
+// The card's own sixteen, the palette every slot looks as stored in. The same
+// numbers as BEGA_INDICES, as a constant (a test holds them equal); slots past
+// sixteen are 0.
+PALETTE_DEFAULT :: Palette {
+	0 = 0, 1 = 1, 2 = 2, 3 = 3, 4 = 4, 5 = 5, 6 = 20, 7 = 7,
+	8 = 56, 9 = 57, 10 = 58, 11 = 59, 12 = 60, 13 = 61, 14 = 62, 15 = 63,
+}
+
+// The slot a colour is, if it is one: an exact match on red, green and blue.
+// Alpha is not part of a slot.
+palette_slot :: proc(c: rl.Color) -> (slot: int, ok: bool) {
+	for i in 0 ..< CANVAS_SLOTS {
+		k := slot_key(i)
+		if k.r == c.r && k.g == c.g && k.b == c.b do return i, true
+	}
+	return 0, false
+}
+
+// What each slot looks like under `p`.
+palette_colours :: proc(p: Palette) -> (shown: [PALETTE_SLOTS_MAX]rl.Color) {
+	for n, i in p do shown[i] = ega_colour(n & 63)
+	return
+}
+
+// The screen's pass on one colour: a slot becomes what `p` shows it as, any
+// other colour stays as it is. Alpha is kept.
+palette_map_colour :: proc(p: Palette, c: rl.Color) -> rl.Color {
+	i, is_slot := palette_slot(c)
+	if !is_slot do return c
+	e := ega_colour(p[i] & 63)
+	return {e.r, e.g, e.b, c.a}
+}
+
+// The same over a whole picture, in place. The CPU twin of the screen's
+// shader (screen_palette.odin): the audit and the tests use it, so the rule
+// the shader follows is one tested here.
+palette_apply :: proc(img: ^rl.Image, p: Palette) {
+	if img.data == nil do return
+	rl.ImageFormat(img, .UNCOMPRESSED_R8G8B8A8)
+	px := ([^]rl.Color)(img.data)
+	shown := palette_colours(p)
+	for i in 0 ..< int(img.width) * int(img.height) {
+		if s, ok := palette_slot(px[i]); ok do px[i] = {shown[s].r, shown[s].g, shown[s].b, px[i].a}
+	}
+}
+
+// A palette faded towards black: every slot's EGA number with each of its
+// three channels (four levels, 0 to 3) scaled by `level` and rounded. Level
+// 1 is `p`; 0 is all black. A fade is a palette that changes each frame, so
+// what fades stays in the card's colours: nothing blends in the canvas.
+palette_faded :: proc(p: Palette, level: f32) -> (out: Palette) {
+	k := clamp(level, 0, 1)
+	step :: proc(n: u8, high, low: u8, k: f32) -> u8 {
+		v := (n >> high & 1) * 2 + (n >> low & 1)
+		s := u8(math.round(f32(v) * k))
+		return (s >> 1 & 1) << high | (s & 1) << low
+	}
+	for n, i in p {
+		e := n & 63
+		out[i] = step(e, 2, 5, k) | step(e, 1, 4, k) | step(e, 0, 3, k)
+	}
+	return
+}
+
+// --- Palette files ---
+//
+// A palette is a file of its own, `<name>.palette` anywhere under a game's
+// assets, and everything that uses one names it: a scene's `palette night
+// <name>`, a cut's `palette=<name>`, a peep's `palette=<name>`, a picture's
+// `palette <name>`. One file, one truth.
+//
+//     # nengine palette
+//     palette yard_night
+//     slot 0 0 black
+//     slot 1 8 the sky: blue gone grey
+//     slot 2 2
+//     ...
+//     slot 15 63 white
+//
+// `palette` names it, and must be the file's own name. Each `slot <n> <EGA
+// 0-63> [what it is for]` gives one slot its colour and, after the number, an
+// optional name for the tools to show. Every slot of the game's palettes
+// (Assets.palette_slots: PALETTE_SLOTS, sixteen, unless the game says), each
+// once, and none past them.
+//
+// Comments (`#`) and blank lines are free, and kept: a tool that saves the
+// file (palette_file_text) writes them back where they were, the lines above
+// a slot with that slot. Anything else is a load error, with the file and
+// the line.
+Named_Palette :: struct {
+	name:    string,
+	path:    string, // where it was loaded from, for the next error
+	palette: Palette,
+	size:    int,                 // how many slots it gives
+	slots:   [PALETTE_SLOTS_MAX]string, // each slot's name; "" for none
+	// The file's comments and blank lines, as written: before the `palette`
+	// line, above each slot's line, at the end of each slot's line, and after
+	// the last slot.
+	head:    string,
+	name_after: string, // the comment after the `palette` line's name
+	above:   [PALETTE_SLOTS_MAX]string,
+	after:   [PALETTE_SLOTS_MAX]string,
+	foot:    string,
+}
+
+named_palette_destroy :: proc(p: ^Named_Palette) {
+	delete(p.name)
+	delete(p.path)
+	for s in p.slots do delete(s)
+	delete(p.head)
+	delete(p.name_after)
+	for s in p.above do delete(s)
+	for s in p.after do delete(s)
+	delete(p.foot)
+	p^ = {}
+}
+
+// A palette file's text. `name` is the file's own name (the file without
+// `.palette`); "" accepts any. `size` is how many slots the game's palettes
+// have (1 to PALETTE_SLOTS_MAX). On failure, `problem` (temp memory) is `line N:
+// what`, and nothing is left to free.
+parse_palette_file :: proc(text: string, name: string, slots := PALETTE_SLOTS) -> (p: Named_Palette, problem: string, ok: bool) {
+	size := clamp(slots, 1, PALETTE_SLOTS_MAX)
+	p.size = size
+	given: [PALETTE_SLOTS_MAX]int // the line each slot was given on; 0 for not yet
+	named := false
+	n := 0
+	rest := text
+	fail :: proc(p: ^Named_Palette, line: int, what: string) -> (Named_Palette, string, bool) {
+		named_palette_destroy(p)
+		return {}, fmt.tprintf("line %v: %v", line, what), false
+	}
+	// Comment and blank lines since the last line that said something.
+	loose := strings.builder_make(context.temp_allocator)
+	for raw in strings.split_lines_iterator(&rest) {
+		n += 1
+		line := strings.trim_space(raw)
+		comment := ""
+		if hash := strings.index_byte(line, '#'); hash >= 0 do line, comment = strings.trim_space(line[:hash]), line[hash:]
+		if line == "" {
+			strings.write_string(&loose, strings.trim_right_space(raw))
+			strings.write_byte(&loose, '\n')
+			continue
+		}
+		words := strings.fields(line, context.temp_allocator)
+		switch words[0] {
+		case "palette":
+			if len(words) != 2 do return fail(&p, n, "a name line is `palette <name>`")
+			if named do return fail(&p, n, "a second `palette` line")
+			if name != "" && words[1] != name {
+				return fail(&p, n, fmt.tprintf("the palette is called %v, and its file %v.palette", words[1], name))
+			}
+			p.name = strings.clone(words[1])
+			named = true
+			p.head = strings.clone(strings.to_string(loose))
+			strings.builder_reset(&loose)
+			if comment != "" do p.name_after = strings.clone(comment)
+		case "slot":
+			if len(words) < 3 do return fail(&p, n, fmt.tprintf("a slot line is `slot <0-%v> <EGA 0-63> [name]`", size - 1))
+			slot, slot_ok := strconv.parse_int(words[1], 10)
+			if !slot_ok || slot < 0 || slot >= PALETTE_SLOTS_MAX do return fail(&p, n, fmt.tprintf("%q is not a slot (0-%v)", words[1], PALETTE_SLOTS_MAX - 1))
+			if slot >= size do return fail(&p, n, fmt.tprintf("slot %v is past this game's %v (0-%v)", slot, size, size - 1))
+			ega, ega_ok := strconv.parse_int(words[2], 10)
+			if !ega_ok || ega < 0 || ega > 63 do return fail(&p, n, fmt.tprintf("%q is not an EGA colour (0-63)", words[2]))
+			if given[slot] != 0 do return fail(&p, n, fmt.tprintf("slot %v again (first on line %v)", slot, given[slot]))
+			given[slot] = n
+			p.palette[slot] = u8(ega)
+			if len(words) > 3 do p.slots[slot] = strings.clone(strings.join(words[3:], " ", context.temp_allocator))
+			p.above[slot] = strings.clone(strings.to_string(loose))
+			strings.builder_reset(&loose)
+			if comment != "" do p.after[slot] = strings.clone(comment)
+		case:
+			return fail(&p, n, fmt.tprintf("%q is not a palette line (palette, slot)", words[0]))
+		}
+	}
+	if !named do return fail(&p, n, "no `palette <name>` line")
+	p.foot = strings.clone(strings.to_string(loose))
+	missing := make([dynamic]string, context.temp_allocator)
+	for at, slot in given[:size] do if at == 0 do append(&missing, fmt.tprintf("%v", slot))
+	if len(missing) > 0 {
+		return fail(&p, n, fmt.tprintf("slot(s) %v missing: a palette gives all %v", strings.join(missing[:], ", ", context.temp_allocator), size))
+	}
+	return p, "", true
+}
+
+// A palette file as the tools write it, its comments where they were. A
+// palette made in code, with none, gets the `# nengine palette` header.
+palette_file_text :: proc(p: Named_Palette, allocator := context.temp_allocator) -> string {
+	b := strings.builder_make(allocator)
+	if p.head == "" do strings.write_string(&b, "# nengine palette\n")
+	strings.write_string(&b, p.head)
+	fmt.sbprintf(&b, "palette %v", p.name)
+	if p.name_after != "" do fmt.sbprintf(&b, " %v", p.name_after)
+	strings.write_byte(&b, '\n')
+	pal := p.palette
+	for ega, slot in pal[:clamp(p.size, 0, PALETTE_SLOTS_MAX)] {
+		strings.write_string(&b, p.above[slot])
+		fmt.sbprintf(&b, "slot %v %v", slot, ega)
+		if p.slots[slot] != "" do fmt.sbprintf(&b, " %v", p.slots[slot])
+		if p.after[slot] != "" do fmt.sbprintf(&b, " %v", p.after[slot])
+		strings.write_byte(&b, '\n')
+	}
+	strings.write_string(&b, p.foot)
+	return strings.to_string(b)
+}
+
+// Loads one .palette into the assets. A bad file, or a second file of a
+// name already loaded, is a problem noted (and said on stderr) for
+// load_scenes to fail on; false then.
+assets_load_palette :: proc(a: ^Assets, path: string) -> bool {
+	slash := strings.last_index_byte(path, '/')
+	name := asset_name(path[slash + 1:])
+	note :: proc(a: ^Assets, what: string) {
+		fmt.eprintfln("palette: %v", what)
+		append(&a.palette_problems, strings.clone(what))
+	}
+	// More slots than the canvas holds would load and then show black, and
+	// fewer would leave the rest black: refused until SLOT_KEYS is built.
+	if a.palette_slots != 0 && a.palette_slots != CANVAS_SLOTS {
+		note(a, fmt.tprintf("%v: this game asks for %v slots a palette, and the canvas holds %v (CANVAS_SLOTS) until SLOT_KEYS is built", path, a.palette_slots, CANVAS_SLOTS))
+		return false
+	}
+	text, read := read_data_file(path)
+	if !read {
+		note(a, fmt.tprintf("%v: could not read it", path))
+		return false
+	}
+	p, problem, ok := parse_palette_file(text, name, a.palette_slots if a.palette_slots > 0 else PALETTE_SLOTS)
+	if !ok {
+		note(a, fmt.tprintf("%v: %v", path, problem))
+		return false
+	}
+	if a.palettes == nil do a.palettes = make(map[string]Named_Palette)
+	if old, has := a.palettes[name]; has {
+		note(a, fmt.tprintf("%v: a palette called %v is loaded already, from %v", path, name, old.path))
+		named_palette_destroy(&p)
+		return false
+	}
+	p.path = strings.clone(path)
+	a.palettes[strings.clone(name)] = p
+	return true
+}
+
+// A palette by name, from the assets. "" (no name), no assets, or a name with
+// no file: the game's default (palette_default), and false.
+palette_named :: proc(a: ^Assets, name: string) -> (Palette, bool) {
+	if a != nil && name != "" {
+		if p, has := a.palettes[name]; has do return p.palette, true
+	}
+	p, _ := palette_default(a)
+	return p, false
+}
+
+// The palette a screen that names none is shown in: the one the game names
+// (Assets.palette_default), else its `default.palette` if it has one, else
+// the card's own sixteen, PALETTE_DEFAULT. `name` is the palette's, or "" for
+// the built-in one. Every fallback in the engine comes through here.
+palette_default :: proc(a: ^Assets) -> (p: Palette, name: string) {
+	if a != nil {
+		want := a.palette_default if a.palette_default != "" else "default"
+		if np, has := a.palettes[want]; has do return np.palette, want
+	}
+	return PALETTE_DEFAULT, ""
+}
+
+
+// A palette's first `size` numbers with `sep` between them, for the harness.
+palette_text :: proc(p: Palette, sep := " ", size := PALETTE_SLOTS, allocator := context.temp_allocator) -> string {
+	b := strings.builder_make(allocator)
+	pal := p
+	for n, i in pal[:clamp(size, 0, PALETTE_SLOTS_MAX)] {
+		if i > 0 do strings.write_string(&b, sep)
+		fmt.sbprintf(&b, "%v", n)
+	}
+	return strings.to_string(b)
 }

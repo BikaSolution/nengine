@@ -608,6 +608,12 @@ bang :: proc(w: ^World, line: string, on_bang: Bang) -> string {
 		}
 		return fmt.tprintf("%v ticks, %v changed nothing", total, empty)
 
+	case "palette":
+		// !palette: the palette the screen is shown in, and where it came
+		// from; !palette audit [screen]: colours that are not slots
+		// (screen_palette.odin).
+		return palette_bang(w, arg)
+
 	case "light":
 		// !light night — show the room in that light, whatever the clock
 		// says, for looking at a painting. With no word, the light it is.

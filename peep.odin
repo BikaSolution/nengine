@@ -53,6 +53,9 @@ Peep_Info :: struct {
 	blind:   string, // a condition; "always" and "never" are allowed
 	frame:   string, // the sprite the far half is framed by
 	near:    string, // the sprite of her side of it, for the left half
+	// `palette=<name>`: the palette file the slots are shown in while this
+	// aperture's close-up is up. "": the default (screen_palette.odin).
+	palette: string,
 
 	// Resolved from the assets when the scene is loaded. A missing one is a
 	// zero Sprite, and the close-up draws a band instead.

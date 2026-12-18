@@ -437,20 +437,39 @@ ride_draw_shutdown :: proc() {
 // the canvas through the shader, then the prompt and the box over the top.
 @(private)
 draw_ride :: proc(w: ^World) {
-	ride_draw_setup()
-	r := &w.ride
-	h := ride_host(w)
+	draw_ride_canvas(w)
+	end_canvas(w.shake, w.time, screen_palette_now(w))
+}
 
-	// How far the handover has got: 0 is her own eyes, 1 is the host's.
+// How far the handover has got: 0 is her own eyes, 1 is the host's.
+@(private)
+ride_handover :: proc(w: ^World) -> f32 {
+	r := &w.ride
 	handover := f32(1)
 	switch r.phase {
 	case .Going:  handover = r.t / GOING_SECS
 	case .Coming: handover = 1 - r.t / COMING_SECS
 	case .None, .Riding:
 	}
-	handover = clamp(handover, 0, 1)
-	grey := clamp(handover / 0.35, 0, 1)        // her view greys first
-	shown := clamp((handover - 0.4) / 0.6, 0, 1) // then the host's comes up
+	return clamp(handover, 0, 1)
+}
+
+// How much of the host's view is up, 0 to 1, at a handover.
+@(private)
+ride_shown :: proc(handover: f32) -> f32 {
+	return clamp((handover - 0.4) / 0.6, 0, 1)
+}
+
+// The frame while riding, into the canvas, which it leaves open (end_canvas
+// closes it, or the harness's audit reads it).
+@(private)
+draw_ride_canvas :: proc(w: ^World) {
+	ride_draw_setup()
+	h := ride_host(w)
+
+	handover := ride_handover(w)
+	grey := clamp(handover / 0.35, 0, 1) // her view greys first
+	shown := ride_shown(handover)        // then the host's comes up
 
 	if handover < 1 {
 		// Her own room, tilting as she goes.
@@ -475,7 +494,6 @@ draw_ride :: proc(w: ^World) {
 	draw_ui(w)
 	if w.overlay.draw != nil do w.overlay.draw(w)
 	draw_announcement(w) // one marked in_ride, over the host's view
-	end_canvas(w.shake, w.time)
 }
 
 @(private)

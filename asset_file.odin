@@ -37,6 +37,19 @@ Assets :: struct {
 	cuts:    map[string]Cutscene,      // cutscenes, by file name. See play_cutscene
 	depths:  map[string]Depth_Map,     // .depth: a backdrop's or a sprite's depth map. See priority.odin
 	solids:  map[string]Solid_Map,     // .solid: a backdrop's solid map
+	// .palette: what the sixteen slots look like on a screen, by name
+	// (palette.odin). A file that would not load is a line in
+	// palette_problems, and load_scenes fails on the first.
+	palettes:         map[string]Named_Palette,
+	palette_problems: [dynamic]string,
+	// How many slots this game's palettes have: 0 is PALETTE_SLOTS (sixteen).
+	// Set before loading the folder; every .palette must give exactly these.
+	// Only sixteen (CANVAS_SLOTS) loads until SLOT_KEYS is built.
+	palette_slots:    int,
+	// The palette a screen that names none is shown in, by name: "" is the
+	// game's `default.palette` if it has one, else the card's own sixteen
+	// (palette_default). A name with no file fails the load.
+	palette_default:  string,
 }
 
 // The file a sound of a name plays from: of its .qoa, .ogg and .wav, the
@@ -53,8 +66,16 @@ assets_destroy :: proc(a: ^Assets) {
 	for name, s in a.sprites {
 		rl.UnloadTexture(s.texture)
 		delete(s.holds)
+		delete(s.own_palette)
 		delete(name)
 	}
+	for name, &p in a.palettes {
+		named_palette_destroy(&p)
+		delete(name)
+	}
+	delete(a.palettes)
+	for p in a.palette_problems do delete(p)
+	delete(a.palette_problems)
 	for name, t in a.images {
 		rl.UnloadTexture(t)
 		delete(name)
@@ -196,6 +217,8 @@ assets_scan_folder :: proc(a: ^Assets, dir: string, sprite_scale: f32) -> (loade
 			if assets_load_cutscene(a, path) do loaded += 1
 		case strings.has_suffix(f.name, ".depth"), strings.has_suffix(f.name, ".solid"):
 			if assets_load_map(a, path, f.name) do loaded += 1
+		case strings.has_suffix(f.name, ".palette"):
+			if assets_load_palette(a, path) do loaded += 1
 		}
 	}
 	return
@@ -265,6 +288,10 @@ Sprite_Data :: struct {
 	ramps:   [dynamic]Ramp, // materials: the tones a surface goes through. Authoring
 	                        // data — the game never reads it. See palette.odin
 	palette: [dynamic]Palette_Entry,
+	// `palette <name>`: the palette file a picture that fills the screen (a
+	// close-up, a cut's shot, an announcement, a logo) is shown in
+	// (screen_palette.odin). "": the screen's own rule.
+	own_palette: string,
 	pixels:  [dynamic]u8, // index into palette, frames * h rows of w
 	// How many ticks each frame shows for, at the speed it is played at. Empty,
 	// or shorter than `frames`, means one tick for every frame not listed.
@@ -278,6 +305,7 @@ Palette_Entry :: struct {
 }
 
 sprite_data_destroy :: proc(d: ^Sprite_Data) {
+	delete(d.own_palette)
 	ramps_destroy(&d.ramps)
 	delete(d.palette)
 	delete(d.pixels)
@@ -491,10 +519,25 @@ parse_sprite_data :: proc(text: string) -> (d: Sprite_Data, ok: bool) {
 			if len(l.words) > 0 do d.mode, _ = palette_mode_from_name(l.words[0])
 		case "ramp":
 			if r, got := parse_ramp(l.words); got do append(&d.ramps, r)
-		case "pal":
-			if len(l.words) >= 2 {
-				append(&d.palette, Palette_Entry{l.words[0][0], palette_colour(l.words)})
+		case "palette":
+			// A misspelt header would leave the picture in the default
+			// without a word: it fails the file, as a bad legend does.
+			if len(l.words) != 1 || len(l.pairs) != 0 {
+				fmt.eprintfln("sprite %v: a palette line is `palette <name>`: %q", d.name, raw)
+				sprite_data_destroy(&d)
+				return {}, false
 			}
+			delete(d.own_palette)
+			d.own_palette = strings.clone(l.words[0])
+		case "pal":
+			if len(l.words) == 0 do continue
+			colour, coloured := palette_colour(l.words)
+			if !coloured {
+				fmt.eprintfln("sprite %v: pal %v: no colour on %q", d.name, l.words[0], raw)
+				sprite_data_destroy(&d)
+				return {}, false
+			}
+			append(&d.palette, Palette_Entry{l.words[0][0], colour})
 		case "frame":
 			if len(d.pixels) == 0 do resize(&d.pixels, int(d.w * d.h * d.frames))
 			n := 0
@@ -518,6 +561,7 @@ sprite_data_text :: proc(d: ^Sprite_Data, allocator := context.temp_allocator) -
 	fmt.sbprintf(&b, "# nengine sprite\nsprite %v\nsize %v %v\nframes %v\n", d.name, d.w, d.h, d.frames)
 	if d.fps > 0 do fmt.sbprintf(&b, "fps %v\n", d.fps)
 	fmt.sbprintf(&b, "mode %v\n", palette_mode_name(d.mode))
+	if d.own_palette != "" do fmt.sbprintf(&b, "palette %v\n", d.own_palette)
 	write_ramps(&b, d.ramps[:])
 	for p in d.palette {
 		fmt.sbprintf(&b, "pal %c %v,%v,%v,%v\n", rune(p.ch), p.color.r, p.color.g, p.color.b, p.color.a)
@@ -565,6 +609,7 @@ sprite_data_to_sprite :: proc(d: ^Sprite_Data, scale: f32 = 1) -> Sprite {
 		w       = d.w,
 		h       = d.h,
 		scale   = s,
+		own_palette = strings.clone(d.own_palette) if d.own_palette != "" else "",
 	}
 }
 
@@ -656,24 +701,45 @@ palette_index :: proc(d: ^Sprite_Data, c: rl.Color) -> (u8, bool) {
 	return u8(len(d.palette) - 1), true
 }
 
-// The colour on a `pal` line. Written as `pal <ch> <r,g,b,a>`, but a hand-
-// written file may put something between the two — ada.char has `pal o #
+// The colour on a `pal` line; `words` are the line's words after `pal`, the
+// first the character. Written as `pal <ch> <r,g,b,a>`, but a hand-written
+// file may put something between the two — a character file has `pal o #
 // 86,42,30,255`, where the `#` reads as a separator. So the colour is found
 // rather than counted to: it is the word with the commas in it.
 //
-// Getting this wrong is silent and total. A colour that fails to parse is
-// {0,0,0,0}, which is transparent, so every character in the game turns
-// invisible while the art itself is perfectly intact.
-palette_colour :: proc(words: []string) -> rl.Color {
-	for w in words[1:] {
-		parts := strings.split(w, ",", context.temp_allocator)
-		if len(parts) < 4 do continue
-		r, r_ok := strconv.parse_int(parts[0])
-		g, g_ok := strconv.parse_int(parts[1])
-		b, b_ok := strconv.parse_int(parts[2])
-		a, a_ok := strconv.parse_int(parts[3])
-		if !r_ok || !g_ok || !b_ok || !a_ok do continue
-		return {u8(r), u8(g), u8(b), u8(a)}
+// `pal X 6` is a slot by its number (palette.odin): slot_key(6), the same
+// colour as the RGBA legend `170,85,0,255`, and loaded the same. The slot is
+// the first word after the character (a lone `#` before it is skipped, as
+// in the hand-written files), and anything after it must be a comment: `pal
+// b 6 # was 12` is slot 6, `pal b # 6` is slot 6, and `pal b 6 7` is no
+// colour. Transparent is still `0,0,0,0`.
+//
+// Getting this wrong is silent and total. A colour that fails to parse would
+// be {0,0,0,0}, which is transparent, so every character in the game would
+// turn invisible while the art itself is perfectly intact. So a line with no
+// colour on it, or a slot number past the canvas's (CANVAS_SLOTS), is not
+// ok, and the file fails to load with the line.
+palette_colour :: proc(words: []string) -> (rl.Color, bool) {
+	if len(words) < 2 do return {}, false
+	rest := words[1:]
+	if rest[0] == "#" do rest = rest[1:] // the old hand-written separator
+	if len(rest) == 0 do return {}, false
+	if strings.contains_rune(rest[0], ',') {
+		// An RGBA legend: the word with four comma parts.
+		for w in words[1:] {
+			parts := strings.split(w, ",", context.temp_allocator)
+			if len(parts) < 4 do continue
+			r, r_ok := strconv.parse_int(parts[0])
+			g, g_ok := strconv.parse_int(parts[1])
+			b, b_ok := strconv.parse_int(parts[2])
+			a, a_ok := strconv.parse_int(parts[3])
+			if !r_ok || !g_ok || !b_ok || !a_ok do continue
+			return {u8(r), u8(g), u8(b), u8(a)}, true
+		}
+		return {}, false
 	}
-	return {}
+	n, ok := strconv.parse_int(rest[0], 10)
+	if !ok || n < 0 || n >= CANVAS_SLOTS do return {}, false
+	if len(rest) > 1 && !strings.has_prefix(rest[1], "#") do return {}, false
+	return slot_key(n), true
 }

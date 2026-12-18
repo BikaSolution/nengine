@@ -278,7 +278,24 @@ run_game :: proc(w: ^World, f: ^Front, l: Launch) {
 	defer if playing_itself do autoplay_destroy(&auto)
 	// `!title`: what the title is, for a check to read; `!title load [n]`:
 	// its Load screen, and a slot picked from it.
-	if title_harness.on && f.phase == .Menu do fmt.printfln("  [%v]", title_report(&f.menu))
+	// Palettes named in code (the title's, an announcement bound after the
+	// rooms loaded): a name with no file is a load error, here, as
+	// load_scenes's is for the files' (screen_palette.odin).
+	if w.assets != nil {
+		if problem, fine := palette_names_check(w, w.assets); !fine {
+			fmt.eprintln(problem)
+			os.exit(1)
+		}
+	}
+	for name in f.menu.palettes {
+		if _, found := palette_named(w.assets, name); name != "" && !found {
+			fmt.eprintfln("palette: the title names palette %v, and there is no %v.palette", name, name)
+			os.exit(1)
+		}
+	}
+	if title_harness.on && f.phase == .Menu {
+		fmt.printfln("  [%v; palette %v]", title_report(&f.menu), menu_palette_words(&f.menu, menu_dusk(&f.menu), w.assets))
+	}
 	if title_harness.load && f.phase == .Menu do title_load_aloud(w, f, title_harness.load_row)
 	frame := 0
 	for !rl.WindowShouldClose() && !w.quit {
@@ -304,7 +321,7 @@ run_game :: proc(w: ^World, f: ^Front, l: Launch) {
 		switch f.phase {
 		case .Logo:
 			if !splash_update(&f.logo, dt) do f.phase = .Menu
-			splash_draw(&f.logo)
+			splash_draw(&f.logo, w.assets)
 
 		case .Menu:
 			// The Load screen over the title (title_load): it has the keys

@@ -24,6 +24,16 @@ Scene :: struct {
 	// A room with a roof: the light outside changes only while the player is
 	// in one of these, or going through its door. See light.odin.
 	indoors:     bool,
+	// What the sixteen slots look like in this room, in each light: the
+	// name of a palette file (`palette night yard_night`, and `palette night
+	// yard_lamps when=lamps_lit`; palette.odin), in file order; for a light,
+	// the last line whose condition holds. Read them only through
+	// room_palette (screen_palette.odin), which also says what a light with
+	// no line takes.
+	palettes:    [dynamic]Scene_Palette,
+	// `palette` lines that could not be read, as written: palette_names_check
+	// fails the load on the first, and scene_text writes them back.
+	palette_bad: [dynamic]string,
 	walk_area:   [][2]f32,
 	objects:     [dynamic]Object,
 	exits:       [dynamic]Exit,
@@ -41,7 +51,7 @@ Scene :: struct {
 	ambience:    ^Loop,  // background sound. Scenes can share one. See audio.odin.
 	ambience_name: string, // which asset it came from. Set when loaded from a file.
 	// Ambiences that only apply sometimes, like `said`: `ambience when=night
-	// camp_night`. refresh_scene chooses: the last line whose condition holds.
+	// yard_night`. refresh_scene chooses: the last line whose condition holds.
 	// The generator stopping is a flag, and the room's sound changes with it.
 	ambiences:   [dynamic]Scene_Ambience,
 	// Footsteps on this floor: `footstep step_boards`. None: the player's own.
@@ -329,6 +339,13 @@ Scene_Ambience :: struct {
 	only: string,
 	name: string,
 	loop: ^Loop,
+}
+
+// One `palette <light> <name> [when=<condition>]` line of a scene.
+Scene_Palette :: struct {
+	light: Light,
+	name:  string, // the .palette file's name
+	only:  string, // condition (flags.odin); "" is always
 }
 
 // Which of a scene's descriptions applies now. A conditional one is preferred
