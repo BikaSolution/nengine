@@ -346,6 +346,11 @@ hint_screen_report :: proc(w: ^World) -> string {
 //                      coming, and the hint's answer tried, quietly
 //     !hint check all  the same, and every other entry that could be done
 //                      now tried as well
+//     !hint mark       the check's bookkeeping alone: what was earned since the
+//                      last check or mark, against what could be done then, and
+//                      nothing tried. A walk split over several copies of the
+//                      game marks every line and checks only its own share,
+//                      so each copy judges the gaps exactly as one walk would
 //     !hint coverage   every award with points has an entry, every entry's
 //                      award is declared, and every entry has its words
 
@@ -397,14 +402,16 @@ hint_bang :: proc(w: ^World, arg: string, on_bang: Bang) -> string {
 		return hint_check(w, on_bang)
 	case "check all":
 		return hint_check(w, on_bang, every = true)
+	case "mark":
+		return hint_check(w, on_bang, try_it = false)
 	case "coverage":
 		return hint_coverage(w)
 	}
-	return "!hint [1|2|3|list|try|check|coverage]"
+	return "!hint [1|2|3|list|try|check|check all|mark|coverage]"
 }
 
 @(private)
-hint_check :: proc(w: ^World, on_bang: Bang, every := false) -> string {
+hint_check :: proc(w: ^World, on_bang: Bang, every := false, try_it := true) -> string {
 	b := strings.builder_make(context.temp_allocator)
 	// What has been earned since the last check, and whether the table saw
 	// each of them coming: an award earned while no entry for it could be
@@ -422,6 +429,7 @@ hint_check :: proc(w: ^World, on_bang: Bang, every := false) -> string {
 	hint_walk_started = true
 	for a in w.awards do if has_award(w, a.name) do hint_walk_earned[a.name] = true
 	for h in w.hints do if h.award != "" && hint_possible(w, h) do hint_walk_possible[h.award] = true
+	if !try_it do return strings.trim_left_space(strings.to_string(b))
 
 	i := first_hint(w)
 	at := fmt.tprintf("%v %v", clock_face(clock_minute(w)), current_scene(w).name)

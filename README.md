@@ -2200,6 +2200,10 @@ w.hints = HINTS[:]
   the table itself (every scoring award hinted, every grade worded, every
   `place` a room, every answer fitting the screen); `!status` the lines over
   it. Run after every line of a playthrough, `!hint check` proves the table.
+  `!hint mark` keeps the check's books (the awards earned since, any `GAP`)
+  and tries nothing, so a long walk can be split over several copies of the
+  game run side by side: each copy marks every line and checks only its
+  share, and every gap is still judged as one walk would judge it.
 
 ## One room, worn several ways
 

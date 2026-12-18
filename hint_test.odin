@@ -138,3 +138,32 @@ what_will_not_wait_comes_first :: proc(t: ^testing.T) {
 	w.clock_start = 25 * 60 // the boiler's hour gone
 	testing.expect_value(t, first_hint(&w), 0)
 }
+
+// `!hint mark` keeps the walk's books as `!hint check` does (what was earned
+// since the last one, against what could be done then) and tries nothing, so
+// a walk split over several copies of the game judges every gap the same.
+@(test)
+a_mark_keeps_the_books_and_tries_nothing :: proc(t: ^testing.T) {
+	w := hinted_world(22 * 60)
+	defer tidy(&w)
+	hint_walk_started = false
+	defer {
+		delete(hint_walk_earned)
+		delete(hint_walk_possible)
+		hint_walk_earned, hint_walk_possible = {}, {}
+		hint_walk_started = false
+	}
+	testing.expect_value(t, hint_bang(&w, "mark", nil), "") // the first: nothing earned yet, nothing tried
+	// The field book earned at 22:00 with no lamp: no entry for it could be done.
+	award(&w, "field_book")
+	out := hint_bang(&w, "mark", nil)
+	testing.expect(t, strings.contains(out, "[hint earned] field_book -- GAP"), out)
+	testing.expect(t, !strings.contains(out, "[hint check]"), "a mark tries nothing")
+	// In the boiler's hour its entry can be done, so earning it is no gap.
+	w.clock_start = 23 * 60 + 30
+	testing.expect_value(t, hint_bang(&w, "mark", nil), "")
+	award(&w, "boiler_log")
+	out = hint_bang(&w, "mark", nil)
+	testing.expect(t, strings.contains(out, "[hint earned] boiler_log"), out)
+	testing.expect(t, !strings.contains(out, "GAP"), out)
+}
