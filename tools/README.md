@@ -8,6 +8,8 @@
 | **nsound** | music | songs as a tracker grid or a sheet, and sound effects |
 | **nscene** | rooms | objects, the floor you may walk on, exits and triggers |
 
+**Drawing helpers for agents** live in `tools/drawing/`: small, universal Python scripts (stdlib plus ImageMagick) that guide and check a pixel figure: body proportions from measured data, comparison sheets, a line-removal check for form, an outline spike finder, an outer-rim rule for dark clothes on dark ground. Each is proven on real work and comes with an example picture; see `tools/drawing/README.md`.
+
 **nart is four editors, not one.** Each lives in its own folder and they share
 `tools/pixel`:
 

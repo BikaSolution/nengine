@@ -7,3 +7,6 @@
 /nsound
 /nscene
 shot.png
+
+# Python helpers (nengine/tools/drawing)
+__pycache__/
