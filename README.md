@@ -745,7 +745,7 @@ writes is `start`, `on_command`, `on_clock` and its words.
 import ne "../nengine"
 
 main :: proc() {
-    l := ne.launch_flags()               // --skip --menu --debug --shot --at --script --play --log --dev
+    l := ne.launch_flags()               // --skip --menu --debug --shot [file] --at --script --play --log --dev
     ne.init("My Game", 1024, 640)
     defer ne.shutdown()
 
@@ -2546,7 +2546,8 @@ no volume. `just smoke` and `just shot` set it. Nobody can see a hidden
 window, so nothing is left running in one (hidden.odin): it dies with the
 process that started it, a run with no `--shot` stops where the shot would
 have been taken, and nothing hidden lasts past `HIDDEN_MAX_SECS` (ten
-minutes).
+minutes). `--shot out.png` writes the picture there; a bare `--shot` writes
+`shot.png` in the folder it runs in, so runs side by side name their own.
 
 `--script "a; b; c"` types commands before the window opens and prints every
 reply. It is the only way to check a room, a parser change or a line of

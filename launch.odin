@@ -36,7 +36,8 @@ Launch :: struct {
 	skip:    bool,   // --skip: straight to play, no card and no menu
 	menu:    bool,   // --menu: straight to the title screen
 	debug:   bool,   // --debug: the F1 overlay on from the first frame
-	shot:    bool,   // --shot: write shot.png and exit, which is how tests look
+	shot:    bool,   // --shot [file]: write a picture (shot.png) and exit, which is how tests look
+	shot_to: string, // the file --shot names, when one follows it
 	shot_at: int,    // --at N: which frame, so a fade can be caught halfway
 	script:  string, // --script "a; b; c": commands typed before the window opens
 	play:    string, // --play file: the game plays that script itself, in the window
@@ -61,7 +62,13 @@ launch_flags :: proc(given: []string = nil) -> Launch {
 		case "--debug":
 			l.debug = true
 		case "--shot":
+			// `--shot` alone writes shot.png where the game runs; `--shot out.png`
+			// writes there, so runs side by side never share one file.
 			l.shot = true
+			if i + 1 < len(args) && !strings.has_prefix(args[i + 1], "--") {
+				l.shot_to = args[i + 1]
+				i += 1
+			}
 		case "--at":
 			if i + 1 < len(args) {
 				if v, ok := strconv.parse_int(args[i + 1]); ok do l.shot_at = v
@@ -360,7 +367,7 @@ run_game :: proc(w: ^World, f: ^Front, l: Launch) {
 
 		frame += 1
 		if l.shot && frame >= l.shot_at {
-			save_screenshot("shot.png")
+			save_screenshot(l.shot_to if l.shot_to != "" else "shot.png")
 			break
 		}
 		// Hidden, nobody will ever press a key: a scripted run with no shot
