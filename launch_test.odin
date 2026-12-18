@@ -179,6 +179,23 @@ the_switches_every_game_is_tested_with :: proc(t: ^testing.T) {
 	testing.expect_value(t, bad.shot_at, 24)
 }
 
+@(test)
+a_shot_goes_where_it_is_told :: proc(t: ^testing.T) {
+	// Named: the file after it, and the next switch still read.
+	l := launch_flags({"--shot", "out/a.png", "--at", "30"})
+	testing.expect(t, l.shot)
+	testing.expect_value(t, l.shot_to, "out/a.png")
+	testing.expect_value(t, l.shot_at, 30)
+	// Bare, and followed by a switch: shot.png, as before.
+	bare := launch_flags({"--shot", "--at", "30"})
+	testing.expect(t, bare.shot)
+	testing.expect_value(t, bare.shot_to, "")
+	testing.expect_value(t, bare.shot_at, 30)
+	last := launch_flags({"--skip", "--shot"})
+	testing.expect(t, last.shot)
+	testing.expect_value(t, last.shot_to, "")
+}
+
 // --- Starting over ---
 
 @(private = "file", thread_local)
