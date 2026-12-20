@@ -21,6 +21,8 @@ palettes have (`pixel_limit 4`, 5 or 6: 16, 32 or 64) and the bits of colour a s
 (`palette_limit 6`, the only one built). A .palette is read at its game's size (game_limits).
 It may also keep slots for the text boxes (`kept <role> <slot> <EGA>`, or one EGA a light:
 game_kept); a game's palette that does not show them is refused, as the engine refuses it.
+No colour twice (20 Dec 2026): a palette shows each EGA colour in one slot only, and two kept
+slots never show one colour in the same light (repeat_fault, read_kept: the engine's words).
 """
 import os
 import shutil
@@ -204,7 +206,52 @@ def read_kept(text, path=LIMITS_FILE, slots=64):
     for role, (slot, _, n) in kept.items():
         if slot >= slots:
             raise ValueError("%s: line %d: kept %s %d: slot %d is past this game's %d (0-%d)" % (path, n, role, slot, slot, slots, slots - 1))
+    # No colour twice: two kept slots never show one colour in the same light (said on the later line).
+    for ra in KEPT_ROLES:
+        for rb in KEPT_ROLES:
+            if ra not in kept or rb not in kept or kept[rb][2] <= kept[ra][2]:
+                continue
+            (_, ea, la), (sb, eb, lb) = kept[ra], kept[rb]
+            for l in LIGHTS:
+                if ea[l] == eb[l]:
+                    varies = len(set(ea.values())) > 1 or len(set(eb.values())) > 1
+                    raise ValueError("%s: line %d: kept %s %d: EGA %d%s is the %s's too (line %d): a palette shows each colour once"
+                                     % (path, lb, rb, sb, eb[l], light_at(l) if varies else '', ra, la))
     return kept
+
+
+def light_at(light):
+    """' by day' or ' at <light>' (nengine light_at)."""
+    return ' by day' if light == 'day' else ' at %s' % light
+
+
+def repeat_fault(nums, kept=None, lines=None, light=None):
+    """The first colour palette numbers `nums` show twice, or '': the engine's words
+    (palette_repeat_fault). The slot named first is the one to change, the one not kept; when the
+    other is a kept slot (`kept`: game_kept) the fault names its role, and the light when the kept
+    slot varies (`light`, else every light it shows that colour in). `lines` gives each slot's line."""
+    kept = kept or {}
+    role_of = lambda slot: next((r for r in KEPT_ROLES if r in kept and kept[r][0] == slot), None)
+    line_of = lambda slot: lines[slot] if lines and slot < len(lines) and lines[slot] else 0
+    for j in range(1, len(nums)):
+        for i in range(j):
+            x = nums[j] & 63
+            if nums[i] & 63 != x:
+                continue
+            change, other, role = j, i, role_of(i)
+            if role_of(j) and not role:
+                change, other, role = i, j, role_of(j)
+            at = 'line %d: ' % line_of(change) if line_of(change) else ''
+            if role:
+                _, ega, n = kept[role]
+                when = ''
+                if len(set(ega.values())) > 1:
+                    when = light_at(light) if light else ' and'.join(light_at(l) for l in LIGHTS if ega[l] == x)
+                return ("%sslot %d is EGA %d, which game.limits keeps in slot %d for the boxes' %s%s (its line %d): "
+                        "a palette shows each colour once" % (at, change, x, other, role, when, n))
+            first = ' (line %d)' % line_of(other) if line_of(other) else ''
+            return '%sslot %d is EGA %d, as slot %d is%s: a palette shows each colour once' % (at, change, x, other, first)
+    return ''
 
 
 def game_kept(path, game=None):
@@ -394,7 +441,7 @@ def check_legends(path, pal, game=None):
 
 def read_palette(path, slots=None):
     """A .palette file -> (name, numbers, slot names), checked as the engine reads it: every one of the
-    game's slots (`slots`; else its game's, game_slots) once, each 0-63. Comments (#) and blank lines
+    game's slots (`slots`; else its game's, game_slots) once, each 0-63, no colour twice. Comments (#) and blank lines
     are skipped. Raises ValueError, with the file and line, on anything else."""
     size = slots or game_slots(path)
     name, nums, names, lines = None, [None] * size, [''] * size, [0] * size
@@ -416,11 +463,43 @@ def read_palette(path, slots=None):
     missing = [str(s) for s, n in enumerate(nums) if n is None]
     if name is None or missing:
         raise ValueError('%s: %s' % (path, 'no `palette <name>` line' if name is None else 'slot(s) %s missing' % ', '.join(missing)))
+    kept = {}
     if not slots:  # one of its game's: held to the game's kept slots, as the engine holds it
-        fault = kept_fault(nums, game_kept(path), lines)
+        kept = game_kept(path)
+        fault = kept_fault(nums, kept, lines)
         if fault:
             raise ValueError('%s: %s' % (path, fault))
+    fault = repeat_fault(nums, kept, lines)  # no colour twice, in any palette
+    if fault:
+        raise ValueError('%s: %s' % (path, fault))
+    if kept and name == default_name(path):  # the default is a base: every light's kept slots set in
+        fault, light = base_fault(nums, kept, lines, os.path.basename(path))
+        if fault:
+            raise ValueError('%s: the default under a close-up, a card or a cut shot at %s: %s' % (path, light, fault))
     return name, nums, names
+
+
+def default_name(path, game=None):
+    """The name of the game's default palette (nengine limits_default_name): its `default_palette`, else
+    `default`; None with no game.limits."""
+    root = game_assets(path, game) if (path or game) else None
+    f = os.path.join(root, LIMITS_FILE) if root else None
+    if not f or not os.path.isfile(f):
+        return None
+    return read_limits(open(f).read(), f)[2] or 'default'
+
+
+def base_fault(nums, kept, lines=None, file='', lights=LIGHTS):
+    """A base palette (nengine palette_base_fault): the first light whose kept colours, set in, make
+    `nums` show a colour twice -> ("<file>, with <light>'s kept slots set in: <fault>", light); ('', None)."""
+    for l in lights:
+        q = list(nums)
+        for s, e, _ in kept.values():
+            q[s] = e[l]
+        fault = repeat_fault(q, kept, lines, l)
+        if fault:
+            return "%s, with %s's kept slots set in: %s" % (file, l, fault), l
+    return '', None
 
 
 def palette_numbers(spec):
@@ -672,6 +751,46 @@ def _check_limits():
         assert kept_fault(nums, game_kept(pal), light='night') == "slot 6 is EGA 4; game.limits keeps slot 6 for the boxes' rule as EGA 1 at night (its line 5)"
         nums[6] = 9
         assert kept_fault(nums, game_kept(pal)).startswith("slot 6 (rule) is EGA 9: game.limits keeps them as one light's set (day 20; sunset 4; night 1; sunrise 20)")
+        # No colour twice (20 Dec 2026): the engine's words (palette_repeat_fault).
+        text = open(pal).read()
+        open(pal, 'w').write(text.replace('slot 15 63\n', 'slot 15 55\n').replace('slot 9 57\n', 'slot 9 1\n'))
+        try:
+            read_palette(pal)
+            raise AssertionError('a palette that shows a colour twice read')
+        except ValueError as e:
+            assert str(e) == pal + ': line 11: slot 9 is EGA 1, as slot 1 is (line 3): a palette shows each colour once', str(e)
+        open(pal, 'w').write(text.replace('slot 15 63\n', 'slot 15 55\n').replace('slot 9 57\n', 'slot 9 55\n'))
+        try:
+            read_palette(pal)
+            raise AssertionError('a palette that shows a kept colour twice read')
+        except ValueError as e:
+            assert str(e) == pal + ": line 11: slot 9 is EGA 55, which game.limits keeps in slot 15 for the boxes' paper (its line 4): a palette shows each colour once", str(e)
+        open(pal, 'w').write(text.replace('slot 15 63\n', 'slot 15 55\n'))
+        assert read_palette(pal)[1][15] == 55
+        open(pal, 'w').write(text)
+        k = game_kept(pal)
+        night = list(CARD[:32])
+        night[15], night[6] = 55, 1
+        assert repeat_fault(night, k, light='night') == "slot 1 is EGA 1, which game.limits keeps in slot 6 for the boxes' rule at night (its line 5): a palette shows each colour once"
+        night[6] = 20
+        assert repeat_fault(night, k) == ''
+        night[9] = 20
+        assert repeat_fault(night, k) == "slot 9 is EGA 20, which game.limits keeps in slot 6 for the boxes' rule by day and at sunrise (its line 5): a palette shows each colour once"
+        assert repeat_fault(night[:9] + [57], k) == '' and repeat_fault([3, 3]) == 'slot 1 is EGA 3, as slot 0 is: a palette shows each colour once'
+        # The game's default is a base (fix round 1): clean by day, refused at night (slot 1 blue, night's rule).
+        open(os.path.join(d, 'assets', LIMITS_FILE), 'w').write(
+            'pixel_limit 5\npalette_limit 6\ndefault_palette wide\nkept ink 0 0\nkept paper 15 55\n'
+            'kept rule 6 day 20 sunset 4 night 1 sunrise 20\n')
+        open(pal, 'w').write(text.replace('slot 15 63\n', 'slot 15 55\n'))
+        try:
+            read_palette(pal)
+            raise AssertionError('a default that repeats at sunset read')
+        except ValueError as e:
+            assert str(e) == pal + ": the default under a close-up, a card or a cut shot at sunset: wide.palette, with sunset's kept slots set in: line 6: slot 4 is EGA 4, which game.limits keeps in slot 6 for the boxes' rule at sunset (its line 6): a palette shows each colour once", str(e)
+        assert base_fault([0, 9, 2, 3, 12, 5, 20, 7], {'rule': (6, {'day': 20, 'sunset': 4, 'night': 1, 'sunrise': 20}, 3)}) == ('', None)
+        open(os.path.join(d, 'assets', LIMITS_FILE), 'w').write(
+            'pixel_limit 5\npalette_limit 6\nkept ink 0 0\nkept paper 15 55\nkept rule 6 day 20 sunset 4 night 1 sunrise 20\n')
+        open(pal, 'w').write(text)
         # A kept slot is paint too (nart palette check --kept, the same words).
         sp = os.path.join(d, 'assets', 'sprites')
         os.makedirs(sp, exist_ok=True)
@@ -708,7 +827,10 @@ def _check_limits():
                            ('kept face 3 60', 'line 1: kept face: not a role (ink, paper, quiet, rule, caption)'),
                            ('kept rule 6 day 20 dusk 4 night 1 sunrise 20', 'line 1: kept rule: "dusk" is not a light'),
                            ('kept paper 20 55', "line 1: kept paper 20: slot 20 is past this game's 16 (0-15)"),
-                           ('kept paper 15 64', 'line 1: kept paper: "64" is not an EGA colour (0-63)')]:
+                           ('kept paper 15 64', 'line 1: kept paper: "64" is not an EGA colour (0-63)'),
+                           ('kept rule 6 day 20 sunset 4 night 1 sunrise 20\nkept caption 14 1',
+                            "line 2: kept caption 14: EGA 1 at night is the rule's too (line 1): a palette shows each colour once"),
+                           ('kept ink 0 0\nkept paper 15 0', "line 2: kept paper 15: EGA 0 is the ink's too (line 1): a palette shows each colour once")]:
             try:
                 read_kept(text, slots=16)
                 raise AssertionError(text)

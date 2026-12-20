@@ -343,6 +343,7 @@ palette_names_check :: proc(w: ^World, a: ^Assets) -> (problem: string, ok: bool
 		}
 	}
 	if fault := kept_light_fault(w, a); fault != "" do return fault, false
+	if fault := built_repeat_fault(w, a); fault != "" do return fault, false
 	return "", true
 }
 
@@ -424,6 +425,87 @@ kept_light_fault :: proc(w: ^World, a: ^Assets) -> string {
 			if fault := palette_kept_fault(a.limits, p, nil, l); fault != "" {
 				return fmt.tprintf("sprite %v, painted for %v: %v.palette %v", name, light_word(l), sp.own_palette, with_line(fault, lines_of(a, sp.own_palette), a.limits, p, l))
 			}
+		}
+	}
+	return ""
+}
+
+// No colour twice in a palette built at run time (20 Dec 2026). Every
+// file is held to it when it loads (assets_load_palette); a game that keeps
+// slots also builds palettes as it shows them, and each is held here, in
+// every light it can be built for:
+// - the default, given the hour's kept colours under a close-up, a card or a
+//   cut shot that names none (named_screen): all four lights;
+// - a host's and a glance's palette: each file any light finds, as a base,
+//   with all four lights' kept colours (palette_base_fault). A ride's
+//   handover shows the file for the clock's light with her room's kept slots
+//   (palette_with_kept), and outdoors the room may still be drawn in any
+//   earlier light: the light outside is latched (light.odin) and can fall
+//   behind the clock by more than one light in one room;
+// - a peep's palette, given the far room's kept colours (lit_screen): each
+//   light, as the file that light finds;
+// - a peep's painted far half's own palette, given the far room's: all four.
+// The title's dusk is its own check (menu_blend_fault, run_game), and
+// `!palette` says a repeat in what is on screen.
+@(private = "file")
+built_repeat_fault :: proc(w: ^World, a: ^Assets) -> string {
+	if a.limits.kept_named == {} || a.limits_broken do return ""
+	size := assets_slots(a)
+	lines_of :: proc(a: ^Assets, name: string) -> []int {
+		if np, has := &a.palettes[name]; has do return np.lines[:]
+		return nil
+	}
+	built :: proc(a: ^Assets, p: Palette, name: string, l: Light, size: int, lines_of: proc(a: ^Assets, name: string) -> []int) -> string {
+		file := fmt.tprintf("%v.palette", name) if name != "" else "the built-in default"
+		return palette_set_in_fault(a.limits, p, size, lines_of(a, name), file, l)
+	}
+	def, def_name := palette_default(a)
+	for l in Light {
+		if fault := built(a, def, def_name, l, size, lines_of); fault != "" do return fmt.tprintf("the default under a close-up, a card or a cut shot at %v: %v", light_word(l), fault)
+	}
+	lit :: proc(a: ^Assets, who, base: string, size: int, lines_of: proc(a: ^Assets, name: string) -> []int) -> string {
+		for l in Light {
+			p, name, found := palette_lit(a, base, l)
+			if !found do continue
+			if fault := built(a, p, name, l, size, lines_of); fault != "" do return fmt.tprintf("%v%v: %v", who, light_at(l), fault)
+		}
+		return ""
+	}
+	// A host's or a glance's: every file a light finds, as a base. Its own
+	// light's kept colours first, then any other's: the room outside may
+	// still be in it (the light there is latched).
+	host_lit :: proc(a: ^Assets, who, base: string, size: int, lines_of: proc(a: ^Assets, name: string) -> []int) -> string {
+		for l in Light {
+			p, name, found := palette_lit(a, base, l)
+			if !found do continue
+			if fault := built(a, p, name, l, size, lines_of); fault != "" do return fmt.tprintf("%v%v: %v", who, light_at(l), fault)
+			if fault, at := palette_base_fault(a.limits, p, size, lines_of(a, name), fmt.tprintf("%v.palette", name)); fault != "" {
+				return fmt.tprintf("%v%v, in the handover with the room outside still%v (the light outside is latched): %v", who, light_at(l), light_at(at), fault)
+			}
+		}
+		return ""
+	}
+	for &h in w.hosts {
+		if h.palette != "" {
+			if fault := host_lit(a, fmt.tprintf("host %v", h.name), h.palette, size, lines_of); fault != "" do return fault
+		}
+		for g in h.attention {
+			if g.palette == "" do continue
+			if fault := host_lit(a, fmt.tprintf("host %v, glance %v", h.name, g.look), g.palette, size, lines_of); fault != "" do return fault
+		}
+	}
+	for &sc in w.scenes {
+		for &o in sc.objects {
+			if !o.peep.is || o.peep.palette == "" do continue
+			if fault := lit(a, fmt.tprintf("%v: peep %v", sc.name, o.name), o.peep.palette, size, lines_of); fault != "" do return fault
+		}
+	}
+	for win in w.peep_windows {
+		if win.shot == nil || win.shot.own_palette == "" do continue
+		p, found := palette_named(a, win.shot.own_palette)
+		if !found do continue
+		for l in Light {
+			if fault := built(a, p, win.shot.own_palette, l, size, lines_of); fault != "" do return fmt.tprintf("peep %v's far half at %v: %v", win.peep, light_word(l), fault)
 		}
 	}
 	return ""
@@ -627,6 +709,19 @@ palette_with_kept :: proc(p, from: Palette, a: ^Assets) -> (out: Palette) {
 	if a == nil do return
 	for k, role in a.limits.kept do if role in a.limits.kept_named do out[k.slot] = from[k.slot]
 	return
+}
+
+// `!palette`'s `repeats:` (No colour twice, 20 Dec 2026): the first colour
+// the screen's palette `p` shows twice, else a blend's `second` as it was
+// built (palette_with_kept), else "none". A fade (palette_faded) folds
+// colours towards black on purpose, so the second is read only when none is
+// on: when what the pass was handed (`shown`) is the palette itself.
+screen_repeats :: proc(lim: Limits, p, shown, second: Palette, blended: bool, size: int) -> string {
+	if fault := palette_repeat_fault(lim, p, size); fault != "" do return fault
+	if blended && shown == p {
+		if fault := palette_repeat_fault(lim, second, size); fault != "" do return fault
+	}
+	return "none"
 }
 
 // The CPU twin of a blended pass: each slot in `img` becomes what `p`
@@ -987,6 +1082,15 @@ PALETTE_BANG_USAGE :: "!palette [audit [screen] | pass | force <name|rotate|off>
 // the game's slots (NONSLOT: colour, pixels, the box it lies in; a key past
 // the game's pixel limit is one) and how many colours are shown after the
 // pass, and ends `(FAIL)` if there were any.
+// `!palette`'s lines for the screen: what it shows, against the window, its
+// repeats (screen_repeats: the second palette is read when a mask blends
+// two) and the frame drawn again.
+palette_report :: proc(w: ^World, say: string, p, shown, second: Palette, mask: rl.Image, on_window, redrawn: string, size: int) -> string {
+	limits := w.assets.limits if w.assets != nil else Limits{}
+	repeats := screen_repeats(limits, p, shown, second, mask.data != nil, size)
+	return fmt.tprintf("%v: %v\n    shown: %v\n    window: %v\n    repeats: %v\n    redrawn: %v", say, palette_text(p, size = size), palette_text(shown, size = size), on_window, repeats, redrawn)
+}
+
 palette_bang :: proc(w: ^World, arg: string) -> string {
 	if len(w.scenes) == 0 do return "no rooms"
 	args := strings.fields(arg, context.temp_allocator)
@@ -1013,7 +1117,7 @@ palette_bang :: proc(w: ^World, arg: string) -> string {
 		defer rl.UnloadImage(again)
 		r := pixels_differing(canvas, again)
 		redrawn := fmt.tprintf("%v px differ from the frame shown", r) if r >= 0 else "could not be read"
-		return fmt.tprintf("%v: %v\n    shown: %v\n    window: %v\n    redrawn: %v", strings.to_string(say), palette_text(p, size = size), palette_text(shown, size = size), on_window, redrawn)
+		return palette_report(w, strings.to_string(say), p, shown, second, mask, on_window, redrawn, size)
 	}
 	switch args[0] {
 	case "audit":

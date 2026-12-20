@@ -1742,7 +1742,9 @@ a game sets the sixteen for each screen. nengine does the same
 | saves, the menu bar, the death box | the room's: they are over it |
 
 The people's tint and a host's map (`Palette_Map`, slot to slot) are drawn
-into the canvas before the pass, as they always were.
+into the canvas before the pass, as they always were. A map that sends two
+slots to one breaks "no colour twice" (below) and is kept only until the game
+retires it; the engine's own two are effects, exempt as a fade is (below).
 
 **Two palettes on one screen.** A ride's handover and a title's dusk show two
 views at once, each in its own palette. `screen_blend_begin()` opens a mask
@@ -1865,6 +1867,83 @@ palette), never one a clue's colour is pinned to.
   --light <light>` seeds a new palette with them; `nart palette check` and
   charfile say the same words as the load.
 
+### No colour twice
+
+A palette shows as many different colours as it has slots: 16 at 4-6, 32
+at 5-6, 64 at 6-6. No two slots show the same EGA colour, in any palette,
+the kept slots included; a night palette gives each slot its own darker
+colour and never folds two into one.
+
+- **The load refuses a repeat** (`palette_repeat_fault`), with the slot to
+  change, its line, the other slot and its line:
+  `line 11: slot 9 is EGA 1, as slot 1 is (line 3): a palette shows each
+  colour once`. When the other slot is kept, the fault names the role and,
+  if the kept slot changes with the light, the light: `slot 1 is EGA 1,
+  which game.limits keeps in slot 6 for the boxes' rule at night (its line
+  8): ...`. The slot named first is always the one not kept.
+- **Two kept slots never share a colour in one light**: `game.limits` is
+  refused on the later line (`kept caption 14: EGA 1 at night is the rule's
+  too (line 3): ...`), since every palette of that light would repeat it.
+- **What is built is checked at load as well** (`palette_names_check`):
+  every palette the engine sets kept colours into (`palette_set_kept`) is
+  checked as it will be shown, in each light it is shown in. That is the
+  default under a close-up, a card or a cut shot, in all four lights; a
+  host's and a glance's palette, every file a light finds, in all four
+  lights (below); and a peep's palette, as each light finds it. A
+  default whose slot 1 is blue, in a game whose night rule is EGA 1, stops
+  the load: `the default under a close-up, a card or a cut shot at night:
+  default.palette, with night's kept slots set in: line 6: slot 1 is EGA 1,
+  which game.limits keeps in slot 6 for the boxes' rule at night (its line
+  8): ...`. So a base palette (one any light's kept slots are set into)
+  avoids **every** light's kept colours in its other slots. The title's
+  dusk builds one more: its second palette with the first's kept slots
+  (`palette_with_kept`), which can repeat even when both files are clean,
+  since each is held only to some light's set. `run_game` will not start
+  on it (`menu_blend_fault`). **A ride's handover** shows the host's file
+  for the clock's light with her room's kept slots, and outdoors her room
+  may still be drawn in an earlier light. The light outside is latched
+  (`follow_light`, `light_after_tick`): it changes only on a room change or
+  indoors, so in one outdoor room it can fall behind the clock by two
+  lights or more. So a host's and a glance's file, whichever light finds
+  it, is held as a base, to **all four** lights' kept colours
+  (`palette_base_fault`): a night file shows no light's kept colours outside
+  the kept slots (`host owl at night, in the handover with the room outside
+  still by day (the light outside is latched): eyes.night.palette, with
+  day's kept slots set in: ...`).
+- **At run time** `!palette` says `repeats: none`, or the fault, for the
+  screen's palette and a blend's second. During a title's dusk, the title
+  line adds `(REPEAT: ...)` if the second repeats. A fade
+  (`palette_faded`) folds colours towards black on purpose and is not a
+  repeat.
+- **Tools give a slot its own colour.** `palette_unrepeat` moves a slot that
+  shows a kept colour to the nearest colour the palette does not show, and
+  says which, with the colours as near as the one it took and the other way
+  out: the kept colour may be the one to change. `nart palette new` without
+  `--light` makes a base palette and so avoids every light's kept colours.
+  With `--light`, it avoids only that light's. A copy that repeats is
+  refused. `nart palette check`, the palette editor (which outlines a
+  repeated slot in red and will not save) and charfile's `read_palette` use
+  the same check and the same words, and hold the game's default
+  (`limits_default_name`) as a base, in every light (`palette_base_fault`),
+  as the load does. A host's or a glance's file is named only in the
+  game's code (a peep's in its scene file): `nart palette check --base
+  <file>` holds any of them as a base. For a host's or a glance's file that
+  is the load's no-colour-twice check; the load also wants a file named for
+  a light to carry that light's pair, which `--base` does not ask. For a
+  peep's it is stricter (the load holds a peep's file to its own light's
+  set). The game's load holds them whatever the tools said.
+- **A map that folds two slots into one breaks this rule.** That covers a
+  host's `Host.colours` and a game's people tint (a `Palette_Map` that sends
+  slots 1 and 9 to slot 1), since two slots of the screen then show one
+  colour. No load check sees a map, because it is code. The maps a game has
+  now are kept only until the game retires them for palettes. Do not write
+  a new one.
+- **Two engine maps are effects, exempt as a fade is**: the ride's greyed
+  room under a handover (`draw_ride`, `palette_map_tones({0, 8, 7, 15})`)
+  and a peep's shapes (`peep.odin`, `palette_map_tones({0, 8})`, a lit room
+  seen from the dark as two darks). Each is a deliberate grey look laid over
+  a picture for a moment, not a palette a picture is drawn for.
+
 ### Palette files
 
 ```text
@@ -1940,8 +2019,9 @@ slot 15 63 white
 Then a second palette, and one scene line that names it for a light.
 
 **Loading.** The engine loads every `.palette` under the assets folder. A bad
-file (a slot missing or given twice, a number out of range, an unknown line,
-a second file of one name) is a load error naming the file and the line:
+file (a slot missing or given twice, a number out of range, a colour shown
+twice, an unknown line, a second file of one name) is a load error naming the
+file and the line:
 `load_scenes` fails on it. So does a scene `palette` line it cannot read
 (`palette nite yard_night`), and a scene, peep, cut, picture or announcement,
 or the game's default, naming a palette with no file
@@ -2046,8 +2126,9 @@ it came from and its numbers (`room hall night: yard_night: 0 8 2 ...`), then
 `shown:`, the palette a frame drawn as play draws it actually handed the
 pass, then `window: N px differ from the CPU twin`: that frame's window, read
 back after the pass, against the same frame's canvas (kept by `end_canvas`)
-put through `palette_apply` with the shown palette, and `redrawn: N px differ
-from the frame shown`: that canvas against the room drawn once more. A
+put through `palette_apply` with the shown palette, `repeats: none` (or the
+first colour the palette shows twice: No colour twice, above), and `redrawn: N
+px differ from the frame shown`: that canvas against the room drawn once more. A
 non-zero `redrawn` is something lost from the frame, not the pass: the first
 tinted draw once made the ride's render targets inside the canvas's texture
 mode and unbound it (`begin_canvas` now makes them first). `!palette audit` draws the room she is in as play draws it (people,

@@ -327,8 +327,29 @@ menu_palette_words :: proc(m: ^Menu, dusk: f32, assets: ^Assets) -> string {
 		second, _ := palette_named(assets, m.palettes[1])
 		second = palette_with_kept(second, menu_palette(m, dusk, assets), assets)
 		said = fmt.tprintf("%v, the turned pixels in %v: %v", said, m.palettes[1], palette_text(second, size = assets_slots(assets)))
+		if fault := menu_blend_fault(m, assets); fault != "" do said = fmt.tprintf("%v (REPEAT: %v)", said, fault)
 	}
 	return said
+}
+
+// No colour twice (20 Dec 2026) in the palette the title's dusk builds:
+// the second with the first's kept slots (palette_with_kept), as the pass
+// shows the turned pixels. Each file is held to some light's kept set at
+// load, but not to the same light's, so a second that shows a colour the
+// first keeps repeats it once built. "" when the title does not blend, or
+// the built palette repeats nothing. run_game refuses to start on it.
+menu_blend_fault :: proc(m: ^Menu, assets: ^Assets) -> string {
+	if !menu_blends(m, assets) do return ""
+	first, has_first := palette_named(assets, m.palettes[0])
+	second, has_second := palette_named(assets, m.palettes[1])
+	if !has_first || !has_second do return ""
+	built := palette_with_kept(second, first, assets)
+	second_lines: []int
+	if np, has := &assets.palettes[m.palettes[1]]; has do second_lines = np.lines[:]
+	if fault := palette_repeat_fault(assets.limits, built, assets_slots(assets), second_lines); fault != "" {
+		return fmt.tprintf("the title's dusk: %v.palette, with %v.palette's kept slots (the blend): %v", m.palettes[1], m.palettes[0], fault)
+	}
+	return ""
 }
 
 @(private)

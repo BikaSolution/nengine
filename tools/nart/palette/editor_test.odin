@@ -132,3 +132,69 @@ a_palette_that_breaks_the_kept_slots_is_not_saved :: proc(t: ^testing.T) {
 	text, _ := ne.read_data_file(path, context.temp_allocator)
 	testing.expect(t, strings.contains(text, "slot 13 55\n"), text)
 }
+
+// No colour twice (20 Dec 2026): a palette that shows a colour in two
+// slots is never saved, and the editor says why in the load's words; a new
+// palette in a game whose kept slots show one of the card's colours gives
+// the other slot its own.
+@(test)
+a_palette_that_shows_a_colour_twice_is_not_saved :: proc(t: ^testing.T) {
+	dir, err := os.make_directory_temp("", fmt.tprintf("nart_twice_%v_*", os.get_pid()), context.allocator)
+	testing.expect(t, err == nil)
+	defer delete(dir)
+	defer os.remove_all(dir)
+	os.make_directory(fmt.tprintf("%v/assets", dir))
+	limits := fmt.tprintf("%v/assets/game.limits", dir)
+	testing.expect(t, ne.write_data_file(limits, "pixel_limit 4\npalette_limit 6\nkept paper 13 1\n"))
+	path := fmt.tprintf("%v/assets/fresh.palette", dir)
+	e: Editor
+	open(&e, path)
+	defer close(&e)
+	testing.expect_value(t, e.doc.palette[13], 1)
+	testing.expect(t, e.doc.palette[1] != 1)
+	status: ui.Status
+	defer ui.status_destroy(&status)
+	testing.expect(t, save(&e, &status), status.text)
+	e.doc.palette[9] = e.doc.palette[2]
+	testing.expect(t, !save(&e, &status))
+	testing.expect(t, strings.contains(status.text, "not saved: line 12: slot 9 is EGA 2, as slot 2 is (line 5): a palette shows each colour once"), status.text)
+	text, _ := ne.read_data_file(path, context.temp_allocator)
+	testing.expect(t, strings.contains(text, "slot 9 57\n"), text)
+}
+
+// The game's default is a base (fix round 1): saved only if it shows each
+// colour once with every light's kept slots set in, as the game holds it. A
+// new palette named for a light is that light's.
+@(test)
+the_default_is_saved_only_as_a_base :: proc(t: ^testing.T) {
+	dir, err := os.make_directory_temp("", fmt.tprintf("nart_base_%v_*", os.get_pid()), context.allocator)
+	testing.expect(t, err == nil)
+	defer delete(dir)
+	defer os.remove_all(dir)
+	os.make_directory(fmt.tprintf("%v/assets", dir))
+	limits := fmt.tprintf("%v/assets/game.limits", dir)
+	testing.expect(t, ne.write_data_file(limits, "pixel_limit 4\npalette_limit 6\nkept rule 6 day 20 sunset 4 night 1 sunrise 20\n"))
+	path := fmt.tprintf("%v/assets/default.palette", dir)
+	e: Editor
+	open(&e, path)
+	defer close(&e)
+	testing.expect_value(t, e.doc.palette[6], 20)
+	testing.expect(t, e.doc.palette[1] != 1 && e.doc.palette[4] != 4) // a base: night's and sunset's rule avoided
+	testing.expect(t, strings.has_prefix(e.made, "new palette: a base"), e.made)
+	status: ui.Status
+	defer ui.status_destroy(&status)
+	testing.expect(t, save(&e, &status), status.text)
+	e.doc.palette[4] = 4 // red: clean by day, a repeat at sunset
+	testing.expect(t, !save(&e, &status))
+	testing.expect(t, strings.contains(status.text, "not saved: the default under a close-up, a card or a cut shot at sunset: default.palette, with sunset's kept slots set in: line 7: slot 4 is EGA 4, which game.limits keeps in slot 6 for the boxes' rule at sunset (its line 3): a palette shows each colour once"), status.text)
+
+	night_path := fmt.tprintf("%v/assets/yard.night.palette", dir)
+	n: Editor
+	open(&n, night_path)
+	defer close(&n)
+	testing.expect_value(t, n.doc.palette[6], 1)
+	testing.expect(t, n.doc.palette[1] != 1)
+	testing.expect_value(t, n.doc.palette[4], 4) // sunset's rule: not a night palette's business
+	testing.expect(t, strings.has_prefix(n.made, "new palette: night's"), n.made)
+	testing.expect(t, save(&n, &status), status.text)
+}

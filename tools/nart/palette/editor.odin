@@ -19,6 +19,10 @@ import rl "vendor:raylib"
 //                        the sixteen make between them. Hover one to read it
 //   ^S save   ^Z undo   Esc ^B files
 //
+// No colour twice (20 Dec 2026): a slot whose colour another slot shows
+// is outlined red in the list, and the fault (ne.palette_repeat_fault, the
+// load's words) is written under the card; such a palette is never saved.
+//
 // Saving writes the file through ne.palette_file_text, so its comments stay
 // where they were, and only when the text it writes reads back, through
 // ne.parse_palette_file, as exactly this palette: a palette the game would
@@ -36,13 +40,21 @@ Editor :: struct {
 	slots:   int, // the game's palette size (pixel.game_palette_slots)
 	scroll:  f32, // the slot rows, when more than the window holds
 	followed: int, // the slot the rows last scrolled to
+	limits:  ne.Limits, // the game's, read at open: only its sizes and kept slots (no strings)
+	made:    string, // what a new palette was made as, said once on the first frame (static)
 }
+
+// The outline of a slot whose colour another slot shows.
+@(private = "file")
+REPEAT :: rl.Color{230, 90, 80, 255}
 
 open :: proc(e: ^Editor, path: string) -> bool {
 	e^ = {path = strings.clone(path)}
 	e.loaded = true
 	limits, fault := pixel.game_limits(pixel.game_assets(path))
 	e.slots = ne.limits_slots(limits)
+	e.limits = limits
+	e.limits.default_palette, e.limits.path = "", "" // temp memory: not kept
 	e.followed = -1
 	if fault != "" {
 		// Its game's size is not known: nothing is opened for editing.
@@ -52,9 +64,23 @@ open :: proc(e: ^Editor, path: string) -> bool {
 	text, read := ne.read_data_file(path)
 	if !read {
 		// A palette that is not there yet: the card's own, at the game's size,
-		// with the slots the game keeps for its boxes (day's).
+		// with the slots the game keeps for its boxes. A name that ends in a
+		// light (`yard.night`) is that light's palette, with its kept colours,
+		// a slot that shows one taking its own; any other is a base (a room's
+		// day palette, the default, a host's), day's kept colours in it and
+		// every light's avoided, as `nart palette new` makes them.
 		e.doc = card(ui.base_name(path), e.slots)
-		ne.palette_set_kept(&e.doc.palette, limits, .Day)
+		light, lit := ne.Light.Day, false
+		if dot := strings.last_index_byte(e.doc.name, '.'); dot >= 0 {
+			light, lit = ne.light_from_word(e.doc.name[dot + 1:])
+			if !lit do light = .Day
+		}
+		ne.palette_set_kept(&e.doc.palette, limits, light)
+		delete(ne.palette_unrepeat(&e.doc.palette, limits, e.slots, {} if lit else ~bit_set[ne.Light]{}))
+		if limits.kept_named != {} {
+			e.made = "new palette: a base (day's kept slots; every light's kept colours avoided)"
+			if lit do e.made = LIT_WORDS[light]
+		}
 		e.dirty = true
 		return true
 	}
@@ -123,6 +149,10 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 	case .Discard: return false
 	case .None:
 	}
+	if e.made != "" {
+		ui.say(status, "%v", e.made)
+		e.made = ""
+	}
 	screen := [2]f32{f32(rl.GetScreenWidth()), f32(rl.GetScreenHeight())}
 	rl.ClearBackground(ui.BG)
 	ui.panel({0, 0, screen.x, 40})
@@ -176,6 +206,8 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 	} else {
 		e.scroll = 0
 	}
+	shown: [64]int // how many slots show each colour: more than one is a repeat
+	for s in e.doc.palette[:size] do shown[s & 63] += 1
 	rl.BeginScissorMode(i32(rows_box.x), i32(rows_box.y), i32(rows_box.width), i32(rows_box.height))
 	for i in 0 ..< size {
 		y := top + f32(i) * ROW - e.scroll
@@ -187,7 +219,11 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 		ui.label(14, i32(y + 8), fmt.tprintf("%2v", i), ui.INK if chosen else ui.DIM, ui.SMALL)
 		sw := rl.Rectangle{40, y + 3, 40, ROW - 8}
 		rl.DrawRectangleRec(sw, ne.ega_colour(e.doc.palette[i]))
-		rl.DrawRectangleLinesEx(sw, 1, ui.EDGE)
+		if shown[e.doc.palette[i] & 63] > 1 {
+			rl.DrawRectangleLinesEx({sw.x - 2, sw.y - 2, sw.width + 4, sw.height + 4}, 2, REPEAT)
+		} else {
+			rl.DrawRectangleLinesEx(sw, 1, ui.EDGE)
+		}
 		ui.label(88, i32(y + 8), fmt.tprintf("%2v", e.doc.palette[i]), ui.INK, ui.SMALL)
 		name_box := rl.Rectangle{116, y + 3, slots_w - 112, ROW - 8}
 		if out, done := ui.text_field(&e.text, name_box, fmt.tprintf("slot.%v", i), e.doc.slots[i]); done {
@@ -228,6 +264,12 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 		}
 	}
 
+	// --- a repeat, in the load's words, under the card ---
+	if fault := ne.palette_repeat_fault(e.limits, pal, size); fault != "" {
+		ui.label(i32(x0), i32(gy + 8 * (CELL + 2) + 6), "will not save:", REPEAT, ui.SMALL)
+		ui.label(i32(x0), i32(gy + 8 * (CELL + 2) + 24), fault, REPEAT, ui.SMALL)
+	}
+
 	// --- the pairs: every two slots dithered half and half ---
 	px0 := x0 + 8 * (CELL + 2) + 24
 	ui.label(i32(px0), 52, "the pairs, half and half", ui.DIM, ui.SMALL)
@@ -254,6 +296,15 @@ step :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 	return !leaving
 }
 
+// What a new palette named for a light was made as (Editor.made).
+@(private = "file")
+LIT_WORDS := [ne.Light]string {
+	.Day     = "new palette: day's (its kept slots; a slot showing one moved)",
+	.Sunset  = "new palette: sunset's (its kept slots; a slot showing one moved)",
+	.Night   = "new palette: night's (its kept slots; a slot showing one moved)",
+	.Sunrise = "new palette: sunrise's (its kept slots; a slot showing one moved)",
+}
+
 KEYS :: "click slot  up/down slot  click colour  left/right colour  ^S save  ^Z undo  Esc ^B files"
 
 @(private = "file")
@@ -277,6 +328,22 @@ save :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 	if fault := ne.palette_kept_fault(limits, e.doc.palette); fault != "" {
 		ui.say(status, "not saved: %v", fault)
 		return false
+	}
+	// No colour twice: the load's check, in its words, with the lines the
+	// file would have (limits.odin, palette_repeat_fault).
+	written, _, _ := ne.parse_palette_file(text, ui.base_name(e.path), e.slots)
+	defer ne.named_palette_destroy(&written)
+	if fault := ne.palette_repeat_fault(limits, e.doc.palette, e.doc.size, written.lines[:]); fault != "" {
+		ui.say(status, "not saved: %v", fault)
+		return false
+	}
+	// The game's default is a base: every light's kept slots are set into it
+	// (the game's built check, its words).
+	if e.doc.name == ne.limits_default_name(limits) {
+		if fault, l := ne.palette_base_fault(limits, e.doc.palette, e.doc.size, written.lines[:], ui.file_of(e.path)); fault != "" {
+			ui.say(status, "not saved: the default under a close-up, a card or a cut shot at %v: %v", ne.light_word(l), fault)
+			return false
+		}
 	}
 	if !ne.write_data_file(e.path, text) {
 		ui.say(status, "could not write %v", e.path)
