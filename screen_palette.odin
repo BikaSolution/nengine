@@ -25,8 +25,11 @@ import rlgl "vendor:raylib/rlgl"
 //   - a game's overlay that names one (`Overlay.palette`): that;
 //   - an announcement that names one, or whose close-up does: that, over a
 //     ride too;
-//   - a ride: her room until the host's view first shows, then the host's
-//     room in its light;
+//   - a ride: a host with a palette of its own (Host.palette): her room
+//     until the handover is done, the host's view blended in through its
+//     own (screen_blend_begin), then the host's palette in the hour's light
+//     (host_palette); a host with none: her room until the host's view
+//     first shows, then the host's room in its light;
 //   - a peep's close-up: its aperture's `palette=<name>`; else its painted
 //     far half's own; else the far room's in the far room's light, if that
 //     names one; else the room she stands in;
@@ -114,6 +117,20 @@ screen_palette_rule :: proc(w: ^World, say: ^strings.Builder = nil) -> Palette {
 	if riding(w) {
 		// An announcement over the host's view (`in_ride`) that names one.
 		if p, ok := announcement_screen(w, say); ok do return p
+		// A host that sees in a palette of its own: hers until the handover
+		// is done (the host's view comes in through its own, by the mask),
+		// then the host's.
+		h := ride_host(w) if w.ride.host >= 0 && w.ride.host < len(w.hosts) else nil
+		if p, name, has := host_palette(w.assets, h, ride_seen_glance(w), light_now(w)); has {
+			if ride_handover(w) < 1 do return room_screen(w, current_scene(w), w.light, say, fmt.tprintf("ride: host %v blending in; room", h.name) if say != nil else "")
+			if say != nil {
+				fmt.sbprint(say, "ride: host ", h.name, sep = "")
+				say_name(w, say, name, true)
+				// The file's own pair, or the hour's set in (host_palette).
+				if file, _ := palette_named(w.assets, name); file != p do fmt.sbprintf(say, " (%v's kept slots)", light_word(light_now(w)))
+			}
+			return p
+		}
 		// Her own room until the host's view first shows: the slots that
 		// move then are the few her greyed view still holds.
 		sc, l := current_scene(w), w.light
@@ -127,9 +144,11 @@ screen_palette_rule :: proc(w: ^World, say: ^strings.Builder = nil) -> Palette {
 		if v, ok := peep_view(w); ok {
 			here := current_scene(w)
 			o := find_object(here, w.peeping.object)
-			if o != nil && o.peep.palette != "" do return named_screen(w, o.peep.palette, say, "peep ", w.peeping.object)
+			// The light the far side is shown in (its room's own), or hers.
+			pl := v.light if v.far_room >= 0 else room_light(w, here)
+			if o != nil && o.peep.palette != "" do return lit_screen(w, o.peep.palette, pl, true, say, "peep ", w.peeping.object)
 			if v.far_shot.texture.id != 0 && v.far_shot.own_palette != "" {
-				return named_screen(w, v.far_shot.own_palette, say, "peep ", w.peeping.object, ": far shot")
+				return lit_screen(w, v.far_shot.own_palette, pl, false, say, "peep ", w.peeping.object, ": far shot")
 			}
 			if v.far_room >= 0 {
 				far := &w.scenes[v.far_room]
@@ -184,13 +203,45 @@ say_name :: proc(w: ^World, say: ^strings.Builder, name: string, found: bool) {
 }
 
 // A screen that names its palette, or names none. `what` is only put
-// together when somebody asks (`say`).
+// together when somebody asks (`say`). The default, shown for want of a
+// name (a close-up, a card or a cut shot with no palette of its own), is
+// every light's, as a host's base file is: it takes the hour's kept colours
+// (palette_set_kept, the room's light). A game that keeps none is untouched.
 @(private = "file")
 named_screen :: proc(w: ^World, name: string, say: ^strings.Builder, what: ..any) -> Palette {
 	p, found := palette_named(w.assets, name)
+	set := false
+	l := Light.Day
+	if name == "" && w.assets != nil && len(w.scenes) > 0 {
+		l = room_light(w, current_scene(w))
+		before := p
+		palette_set_kept(&p, w.assets.limits, l)
+		set = before != p
+	}
 	if say != nil {
 		fmt.sbprint(say, ..what, sep = "")
 		say_name(w, say, name, found)
+		if set do fmt.sbprintf(say, " (%v's kept slots)", light_word(l))
+	}
+	return p
+}
+
+// A screen whose palette is shown in a known light `l` (a peep's): with
+// `by_light`, `<name>.<light>` first, as a host's (palette_lit); and the
+// file given the light's kept colours, so the boxes are the hour's whatever
+// file is found (limits.odin, palette_set_kept; a light's own file has them
+// already, kept_light_fault).
+@(private = "file")
+lit_screen :: proc(w: ^World, name: string, l: Light, by_light: bool, say: ^strings.Builder, what: ..any) -> Palette {
+	p, found := palette_named(w.assets, name)
+	shown := name
+	if by_light do p, shown, found = palette_lit(w.assets, name, l)
+	if !found do shown = name
+	if found && w.assets != nil do palette_set_kept(&p, w.assets.limits, l)
+	if say != nil {
+		fmt.sbprint(say, ..what, sep = "")
+		say_name(w, say, shown, found)
+		if file, _ := palette_named(w.assets, shown); found && file != p do fmt.sbprintf(say, " (%v's kept slots)", light_word(l))
 	}
 	return p
 }
@@ -271,7 +322,118 @@ palette_names_check :: proc(w: ^World, a: ^Assets) -> (problem: string, ok: bool
 	for an in w.announcements {
 		if missing(a, an.palette) do return fmt.tprintf("announcement %v names palette %v, and there is no %v.palette", an.name, an.palette, an.palette), false
 	}
+	for &h in w.hosts {
+		if h.palette == "" do continue
+		if h.colours != {} {
+			return fmt.tprintf("host %v names palette %v and a colour map: one or the other (a palette of its own replaces the map)", h.name, h.palette), false
+		}
+		if missing(a, h.palette) {
+			return fmt.tprintf("host %v names palette %v, and there is no %v.palette (a light's own is %v.<light>.palette, beside it)", h.name, h.palette, h.palette, h.palette), false
+		}
+	}
+	for &h in w.hosts {
+		for g in h.attention {
+			if g.palette == "" do continue
+			if h.colours != {} {
+				return fmt.tprintf("host %v, glance %v names palette %v, and the host sees through a colour map: give the host a palette of its own", h.name, g.look, g.palette), false
+			}
+			if missing(a, g.palette) {
+				return fmt.tprintf("host %v, glance %v names palette %v, and there is no %v.palette (a light's own is %v.<light>.palette, beside it)", h.name, g.look, g.palette, g.palette, g.palette), false
+			}
+		}
+	}
+	if fault := kept_light_fault(w, a); fault != "" do return fault, false
 	return "", true
+}
+
+// The kept slots by light (limits.odin, `kept`): a palette is held to the
+// light it is shown in wherever that light is known.
+// - A room: every line it shows in a light (room_palette_lines, a borrowed
+//   light's included); and where it has no line for a light, or only lines
+//   with a `when=`, the default, which it shows then.
+// - A host, and a peep's `palette=`: the file each light finds (palette_lit)
+//   when it is a light's own (`<palette>.<light>`, or a borrowed light's),
+//   for the host, every glance that names its own, and every peep. The base
+//   file is set to the light's kept colours as it is shown (host_palette,
+//   lit_screen).
+// - A picture painted for one light (`<name>.<light>`, a peep's far half, a
+//   close-up, a cut's shot) that names its own palette.
+// Every other palette is held to some light's set only, when it loads
+// (assets_load_palette): a cut's `palette`, an announcement's, an overlay's,
+// the title's, and the own palette of a close-up or cut shot with no light
+// in its name. Those show their own pair whatever the hour (a peep's far
+// half with no light in its name takes the far room's).
+@(private = "file")
+kept_light_fault :: proc(w: ^World, a: ^Assets) -> string {
+	if a.limits.kept_named == {} || a.limits_broken do return ""
+	lines_of :: proc(a: ^Assets, name: string) -> []int {
+		if np, has := &a.palettes[name]; has do return np.lines[:]
+		return nil
+	}
+	def, def_name := palette_default(a)
+	for &sc in w.scenes {
+		for l in Light {
+			lines, _ := room_palette_lines(&sc, l)
+			always := false
+			for sp in lines {
+				if sp.only == "" do always = true
+				p, found := palette_named(a, sp.name)
+				if !found do continue // said by palette_names_check
+				if fault := palette_kept_fault(a.limits, p, nil, l); fault != "" {
+					return fmt.tprintf("%v: palette %v %v at %v: %v.palette %v", sc.name, light_word(sp.light), sp.name, light_word(l), sp.name, with_line(fault, lines_of(a, sp.name), a.limits, p, l))
+				}
+			}
+			if always do continue
+			if fault := palette_kept_fault(a.limits, def, nil, l); fault != "" {
+				why := "no palette line" if len(lines) == 0 else "only palette lines with a when="
+				return fmt.tprintf("%v: %v at %v, so the default shows: %v.palette %v", sc.name, why, light_word(l), def_name, with_line(fault, lines_of(a, def_name), a.limits, def, l))
+			}
+		}
+	}
+	host_fault :: proc(a: ^Assets, who, base: string, lines_of: proc(a: ^Assets, name: string) -> []int) -> string {
+		for l in Light {
+			p, name, found := palette_lit(a, base, l)
+			if !found || name == base do continue
+			if fault := palette_kept_fault(a.limits, p, nil, l); fault != "" {
+				return fmt.tprintf("%v at %v: %v.palette %v", who, light_word(l), name, with_line(fault, lines_of(a, name), a.limits, p, l))
+			}
+		}
+		return ""
+	}
+	for &sc in w.scenes {
+		for &o in sc.objects {
+			if !o.peep.is || o.peep.palette == "" do continue
+			if fault := host_fault(a, fmt.tprintf("%v: peep %v", sc.name, o.name), o.peep.palette, lines_of); fault != "" do return fault
+		}
+	}
+	for &h in w.hosts {
+		if h.palette != "" {
+			if fault := host_fault(a, fmt.tprintf("host %v", h.name), h.palette, lines_of); fault != "" do return fault
+		}
+		for g in h.attention {
+			if g.palette == "" do continue
+			if fault := host_fault(a, fmt.tprintf("host %v, glance %v", h.name, g.look), g.palette, lines_of); fault != "" do return fault
+		}
+	}
+	for name, sp in a.sprites {
+		if sp.own_palette == "" do continue
+		for l in Light {
+			if l == .Day || !strings.has_suffix(name, LIGHT_SUFFIX[l]) do continue
+			p, found := palette_named(a, sp.own_palette)
+			if !found do continue
+			if fault := palette_kept_fault(a.limits, p, nil, l); fault != "" {
+				return fmt.tprintf("sprite %v, painted for %v: %v.palette %v", name, light_word(l), sp.own_palette, with_line(fault, lines_of(a, sp.own_palette), a.limits, p, l))
+			}
+		}
+	}
+	return ""
+}
+
+// A kept fault again, with the palette file's line for the slot.
+@(private = "file")
+with_line :: proc(fault: string, lines: []int, l: Limits, p: Palette, light: Light) -> string {
+	if lines == nil do return fault
+	return palette_kept_fault(l, p, lines, light)
 }
 
 // --- The pass ---
@@ -291,14 +453,18 @@ uniform sampler2D texture0;
 uniform vec4 colDiffuse;
 uniform vec3 slots[64];
 uniform vec3 shown[64];
+uniform vec3 second[64];
 uniform int count;
+uniform int two;
+uniform sampler2D mask;
 out vec4 finalColor;
 void main() {
 	vec4 c = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
 	vec3 rgb = c.rgb;
+	bool other = two == 1 && texture(mask, fragTexCoord).r > 0.5;
 	for (int i = 0; i < count; i++) {
 		if (all(lessThan(abs(c.rgb - slots[i]), vec3(0.5 / 255.0)))) {
-			rgb = shown[i];
+			rgb = other ? second[i] : shown[i];
 			break;
 		}
 	}
@@ -307,9 +473,16 @@ void main() {
 
 @(private = "file") screen_shader: rl.Shader
 @(private = "file") screen_slots_at, screen_shown_at, screen_count_at: i32
+@(private = "file") screen_second_at, screen_two_at, screen_mask_at: i32
 // The palette the last screen_pass_begin was handed: what the player saw
 // last frame (`!palette` says it).
 @(private = "file") screen_shown := PALETTE_DEFAULT
+// And whether that pass had a blend up, with its second palette: the window
+// check then holds the window against the blended twin.
+@(private = "file") screen_shown_blend: struct {
+	on:     bool,
+	second: Palette,
+}
 // `!palette pass` draws the canvas through the pass into this, to read back.
 @(private = "file") pass_target: rl.RenderTexture2D
 // When set, end_canvas reads the window into it once the pass has drawn
@@ -324,9 +497,13 @@ void main() {
 // anything drawn in slot colours with no blend (a texture, a rectangle,
 // text) shows as the palette says, since the colour matched is the one the
 // fragment would have had, its tint included.
+// With a blend up (screen_blend_end), the next pass shows the masked pixels
+// through the second palette and clears it: a blend is for one frame.
 screen_pass_begin :: proc(p: Palette) {
 	screen_shown = p
-	pass_use(p)
+	screen_shown_blend = {screen_blend.on, screen_blend.second}
+	pass_use(p, screen_blend.on)
+	screen_blend.on = false
 }
 
 screen_pass_end :: proc() {
@@ -334,33 +511,173 @@ screen_pass_end :: proc() {
 }
 
 @(private = "file")
-pass_use :: proc(p: Palette) {
+pass_use :: proc(p: Palette, two := false) {
 	if screen_shader.id == 0 {
 		screen_shader = rl.LoadShaderFromMemory(nil, SCREEN_SHADER)
 		screen_slots_at = rl.GetShaderLocation(screen_shader, "slots")
 		screen_shown_at = rl.GetShaderLocation(screen_shader, "shown")
 		screen_count_at = rl.GetShaderLocation(screen_shader, "count")
+		screen_second_at = rl.GetShaderLocation(screen_shader, "second")
+		screen_two_at = rl.GetShaderLocation(screen_shader, "two")
+		screen_mask_at = rl.GetShaderLocation(screen_shader, "mask")
 	}
 	// Every key the canvas can hold (CANVAS_SLOTS, all sixty-four).
-	slots, shown: [PALETTE_SLOTS_MAX][3]f32
+	slots, shown, second: [PALETTE_SLOTS_MAX][3]f32
 	colours := palette_colours(p)
+	others := palette_colours(screen_blend.second)
 	for i in 0 ..< CANVAS_SLOTS {
 		k := slot_key(i)
 		slots[i] = {f32(k.r), f32(k.g), f32(k.b)} / 255
 		e := colours[i]
 		shown[i] = {f32(e.r), f32(e.g), f32(e.b)} / 255
+		o := others[i]
+		second[i] = {f32(o.r), f32(o.g), f32(o.b)} / 255
 	}
 	count := i32(CANVAS_SLOTS)
+	on := i32(1 if two && blend_mask.id != 0 else 0)
 	rl.SetShaderValueV(screen_shader, screen_slots_at, &slots, .VEC3, PALETTE_SLOTS_MAX)
 	rl.SetShaderValueV(screen_shader, screen_shown_at, &shown, .VEC3, PALETTE_SLOTS_MAX)
+	rl.SetShaderValueV(screen_shader, screen_second_at, &second, .VEC3, PALETTE_SLOTS_MAX)
 	rl.SetShaderValue(screen_shader, screen_count_at, &count, .INT)
+	rl.SetShaderValue(screen_shader, screen_two_at, &on, .INT)
 	rl.BeginShaderMode(screen_shader)
+	if on == 1 do rl.SetShaderValueTexture(screen_shader, screen_mask_at, blend_mask.texture)
+}
+
+// --- Two palettes on one screen (D6) ---
+//
+// Two views on one screen, each in its own palette: a ride's handover (her
+// room in hers, the host's view in its own) and a title's dusk (each layer's
+// first painting in the first palette, its turned pixels in the second). The
+// canvas still holds slots; a mask the canvas's size says which pixels are
+// the second view's, and the pass shows those through the second palette.
+// Each pixel is wholly one palette or the other, so the screen is a dither
+// of the two, as the dissolve between the views already is.
+//
+//     screen_blend_begin()              // the mask, cleared: nothing is the second's
+//     draw(...)                         // the second view's pixels, in a colour whose red is over half
+//     screen_blend_end(first, second, w.assets)
+//
+// A pixel is marked when its red is over half (blend_marked). A slot's key
+// is not enough: black's, blue's and green's have little red. Draw a view
+// through ride_mask_map, or a picture tinted red through the mark shader
+// (blend_mark_begin), which keeps the tint and takes only the texel's alpha.
+//
+// Outside the canvas (end the canvas's texture mode first). The kept slots
+// (limits.odin) of the second are the first's, so the boxes drawn over both
+// read as one; for the same light they are the same anyway, and a ride's
+// handover can be across an hour's change of light. The pass after it uses
+// the blend once (screen_pass_begin).
+
+// Whether a mask pixel gives the second palette: its red over half, as the
+// pass reads it (`texture(mask, ...).r > 0.5`).
+blend_marked :: proc(c: rl.Color) -> bool {
+	return c.r > 127
+}
+
+// The mark shader: a picture drawn into the mask in its tint's colour, only
+// its texels' alpha taken, so a dark key is marked as a light one is.
+@(private = "file")
+MARK_SHADER :: `#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+uniform sampler2D texture0;
+out vec4 finalColor;
+void main() {
+	finalColor = vec4(fragColor.rgb, texture(texture0, fragTexCoord).a * fragColor.a);
+}`
+@(private = "file") mark_shader: rl.Shader
+
+// Draw between these into the mask: what is drawn takes the tint's colour.
+blend_mark_begin :: proc() {
+	if mark_shader.id == 0 do mark_shader = rl.LoadShaderFromMemory(nil, MARK_SHADER)
+	rl.BeginShaderMode(mark_shader)
+}
+
+blend_mark_end :: proc() {
+	rl.EndShaderMode()
+}
+
+// The mask: red where a pixel is the second palette's.
+@(private) blend_mask: rl.RenderTexture2D
+@(private) screen_blend: struct {
+	on:     bool,
+	second: Palette,
+}
+
+screen_blend_begin :: proc() {
+	if blend_mask.id == 0 {
+		blend_mask = rl.LoadRenderTexture(WIDTH, HEIGHT)
+		rl.SetTextureFilter(blend_mask.texture, .POINT)
+	}
+	rl.BeginTextureMode(blend_mask)
+	rl.ClearBackground(rl.BLACK)
+}
+
+// Ends the mask, and puts the second palette up for the next pass: `second`
+// with `first`'s kept slots.
+screen_blend_end :: proc(first, second: Palette, a: ^Assets) {
+	rl.EndTextureMode()
+	screen_blend = {on = true, second = palette_with_kept(second, first, a)}
+}
+
+// `p` with the kept slots (limits.odin) of `from`.
+palette_with_kept :: proc(p, from: Palette, a: ^Assets) -> (out: Palette) {
+	out = p
+	if a == nil do return
+	for k, role in a.limits.kept do if role in a.limits.kept_named do out[k.slot] = from[k.slot]
+	return
+}
+
+// The CPU twin of a blended pass: each slot in `img` becomes what `p`
+// shows, or `second` where `mask` is red (over half). Alpha is kept.
+palette_apply_blend :: proc(img: ^rl.Image, p, second: Palette, mask: rl.Image) {
+	if img.data == nil || mask.data == nil do return
+	rl.ImageFormat(img, .UNCOMPRESSED_R8G8B8A8)
+	m := rl.ImageCopy(mask)
+	defer rl.UnloadImage(m)
+	rl.ImageFormat(&m, .UNCOMPRESSED_R8G8B8A8)
+	px := ([^]rl.Color)(img.data)
+	mp := ([^]rl.Color)(m.data)
+	a, b := palette_colours(p), palette_colours(second)
+	n := min(int(img.width) * int(img.height), int(m.width) * int(m.height))
+	for i in 0 ..< n {
+		s, ok := palette_slot(px[i])
+		if !ok do continue
+		e := b[s] if blend_marked(mp[i]) else a[s]
+		px[i] = {e.r, e.g, e.b, px[i].a}
+	}
+}
+
+// How many of the canvas's opaque pixels the mask gives the second palette.
+@(private = "file")
+mask_count :: proc(mask, canvas: rl.Image) -> int {
+	if mask.data == nil || canvas.data == nil do return 0
+	m, c := ([^]rl.Color)(mask.data), ([^]rl.Color)(canvas.data)
+	n := 0
+	for i in 0 ..< min(int(mask.width) * int(mask.height), int(canvas.width) * int(canvas.height)) do if blend_marked(m[i]) && c[i].a > 0 do n += 1
+	return n
+}
+
+// The mask as it stands, read back the way the canvas is (the caller unloads it).
+@(private)
+blend_mask_image :: proc() -> rl.Image {
+	if blend_mask.id == 0 do return {}
+	img := rl.LoadImageFromTexture(blend_mask.texture)
+	rl.ImageFlipVertical(&img)
+	rl.ImageFormat(&img, .UNCOMPRESSED_R8G8B8A8)
+	return img
 }
 
 @(private)
 screen_pass_shutdown :: proc() {
 	if pass_target.id != 0 do rl.UnloadRenderTexture(pass_target)
 	pass_target = {}
+	if blend_mask.id != 0 do rl.UnloadRenderTexture(blend_mask)
+	blend_mask = {}
+	screen_blend = {}
+	if mark_shader.id != 0 do rl.UnloadShader(mark_shader)
+	mark_shader = {}
 	if screen_shader.id == 0 do return
 	rl.UnloadShader(screen_shader)
 	screen_shader = {}
@@ -393,13 +710,13 @@ screen_canvas_image :: proc(w: ^World) -> rl.Image {
 // the shader's own output, written straight (no blending), to hold against
 // palette_apply. The caller unloads it.
 @(private = "file")
-pass_read :: proc(p: Palette) -> rl.Image {
+pass_read :: proc(p: Palette, two := false) -> rl.Image {
 	if pass_target.id == 0 do pass_target = rl.LoadRenderTexture(WIDTH, HEIGHT)
 	rl.BeginTextureMode(pass_target)
 	rl.ClearBackground({0, 0, 0, 0})
 	rlgl.SetBlendFactors(rlgl.ONE, rlgl.ZERO, rlgl.FUNC_ADD) // the shader's colour, alpha and all
 	rl.BeginBlendMode(.CUSTOM)
-	pass_use(p)
+	pass_use(p, two)
 	src := rl.Rectangle{0, 0, f32(WIDTH), -f32(HEIGHT)}
 	rl.DrawTexturePro(target.texture, src, {0, 0, f32(WIDTH), f32(HEIGHT)}, {0, 0}, 0, rl.WHITE)
 	rl.EndShaderMode()
@@ -467,9 +784,9 @@ picture_palette :: proc(w: ^World, sc: ^Scene) -> Palette {
 // own: end_canvas frees the frame's, and the script that asked is still
 // using its.
 @(private = "file")
-palette_drawn :: proc(w: ^World) -> (shown: Palette, window, canvas: rl.Image) {
+palette_drawn :: proc(w: ^World) -> (shown: Palette, window, canvas, mask: rl.Image, second: Palette) {
 	arena: virtual.Arena
-	if virtual.arena_init_growing(&arena) != nil do return screen_shown, {}, {}
+	if virtual.arena_init_growing(&arena) != nil do return screen_shown, {}, {}, {}, {}
 	defer virtual.arena_destroy(&arena)
 	context.temp_allocator = virtual.arena_allocator(&arena)
 	screen_grab = &window
@@ -477,7 +794,8 @@ palette_drawn :: proc(w: ^World) -> (shown: Palette, window, canvas: rl.Image) {
 	draw(w)
 	screen_grab = nil
 	canvas_grab = nil
-	return screen_shown, window, canvas
+	if screen_shown_blend.on do mask = blend_mask_image()
+	return screen_shown, window, canvas, mask, screen_shown_blend.second
 }
 
 // The window as shown against the CPU twin: the canvas the same frame drew
@@ -486,8 +804,10 @@ palette_drawn :: proc(w: ^World) -> (shown: Palette, window, canvas: rl.Image) {
 // cropped to the canvas's place in it, and brought to the canvas's size if
 // it is scaled. How many pixels differ (a step of one is the blend's
 // rounding where the canvas is part transparent); -1 if it could not be read.
+// A frame drawn with a blend up is held against palette_apply_blend with
+// its mask and second palette.
 @(private = "file")
-window_differing :: proc(window, canvas: rl.Image, p: Palette) -> int {
+window_differing :: proc(window, canvas: rl.Image, p: Palette, mask: rl.Image = {}, second: Palette = {}) -> int {
 	if window.data == nil || canvas.data == nil do return -1
 	win := rl.ImageCopy(window)
 	defer rl.UnloadImage(win)
@@ -498,7 +818,8 @@ window_differing :: proc(window, canvas: rl.Image, p: Palette) -> int {
 	if win.width != WIDTH || win.height != HEIGHT do rl.ImageResizeNN(&win, WIDTH, HEIGHT)
 	twin := rl.ImageCopy(canvas)
 	defer rl.UnloadImage(twin)
-	palette_apply(&twin, p)
+	if mask.data != nil do palette_apply_blend(&twin, p, second, mask)
+	else do palette_apply(&twin, p)
 	if win.width != twin.width || win.height != twin.height do return -1
 	a, b := ([^]rl.Color)(win.data), ([^]rl.Color)(twin.data)
 	n := 0
@@ -678,11 +999,13 @@ palette_bang :: proc(w: ^World, arg: string) -> string {
 	if len(args) == 0 {
 		say := strings.builder_make(context.temp_allocator)
 		p := screen_palette_now(w, &say)
-		shown, window, canvas := palette_drawn(w)
+		shown, window, canvas, mask, second := palette_drawn(w)
 		defer rl.UnloadImage(window)
 		defer rl.UnloadImage(canvas)
-		n := window_differing(window, canvas, shown)
+		defer if mask.data != nil do rl.UnloadImage(mask)
+		n := window_differing(window, canvas, shown, mask, second)
 		on_window := fmt.tprintf("%v px differ from the CPU twin", n) if n >= 0 else "could not be read"
+		if n >= 0 && mask.data != nil do on_window = fmt.tprintf("%v (two palettes by a mask: %v px in the second, %v)", on_window, mask_count(mask, canvas), palette_text(second, size = size))
 		// The frame shown against a second drawing of it: anything drawn the
 		// first time and lost (or the other way round) shows here, not as the
 		// pass's fault. A frame that animates between the two can differ too.
@@ -760,7 +1083,84 @@ palette_pass_bang :: proc(w: ^World) -> string {
 		else do fmt.sbprintf(&b, "\n    pass, %v: %v px differ from the CPU twin", which, n)
 	}
 	fmt.sbprintf(&b, "\n    pass, shapes in every slot, every slot moved: %v px differ", pass_shapes_differing(palette_rotated(size)))
+	// Two palettes by a mask (a ride's handover, a title's dusk): the
+	// screen's where the mask is clear, every slot moved where it is drawn,
+	// against palette_apply_blend. The mask is a checker of art pixels.
+	{
+		screen_blend_begin()
+		grid_dither(rl.RED)
+		screen_blend_end(p, palette_rotated(size), nil)
+		second := screen_blend.second
+		got := pass_read(p, true)
+		screen_blend.on = false
+		defer rl.UnloadImage(got)
+		mask := blend_mask_image()
+		defer rl.UnloadImage(mask)
+		want := rl.ImageCopy(canvas)
+		defer rl.UnloadImage(want)
+		palette_apply_blend(&want, p, second, mask)
+		moved := 0
+		plain := rl.ImageCopy(canvas)
+		defer rl.UnloadImage(plain)
+		palette_apply(&plain, p)
+		moved = pixels_differing(want, plain)
+		n := pixels_differing(got, want)
+		if n < 0 do fmt.sbprintf(&b, "\n    pass, two palettes by a mask: could not read the screen back")
+		else do fmt.sbprintf(&b, "\n    pass, two palettes by a mask: %v px differ from the CPU twin (%v px in the second)", n, moved)
+	}
+	ride, title := mask_marks_every_key()
+	fmt.sbprintf(&b, "\n    pass, the mask's marks, every slot key: the ride's %v of %v, the title's %v of %v", ride, PALETTE_SLOTS_MAX, title, PALETTE_SLOTS_MAX)
 	return strings.to_string(b)
+}
+
+// The mask's marks for every slot key, drawn as the ride and the title draw
+// them: a strip of the sixty-four keys, a column each, drawn into the mask
+// through ride_mask_map (a host's view) and as a title layer cut at half
+// way (draw_layer_mark, red). How many columns are marked all through.
+@(private = "file")
+mask_marks_every_key :: proc() -> (ride, title: int) {
+	ROWS :: 40 // the strip is 64 x 40 art pixels, 16 canvas pixels each
+	img := rl.GenImageColor(PALETTE_SLOTS_MAX, ROWS, rl.BLANK)
+	defer rl.UnloadImage(img)
+	for i in 0 ..< PALETTE_SLOTS_MAX do rl.ImageDrawRectangle(&img, i32(i), 0, 1, ROWS, slot_key(i))
+	tex := rl.LoadTextureFromImage(img)
+	defer rl.UnloadTexture(tex)
+	rl.SetTextureFilter(tex, .POINT)
+	strip := rl.LoadRenderTexture(WIDTH, HEIGHT)
+	defer rl.UnloadRenderTexture(strip)
+	rl.SetTextureFilter(strip.texture, .POINT)
+	rl.BeginTextureMode(strip)
+	rl.ClearBackground(rl.BLANK)
+	rl.DrawTexturePro(tex, {0, 0, f32(PALETTE_SLOTS_MAX), ROWS}, {0, 0, f32(WIDTH), f32(HEIGHT)}, {}, 0, rl.WHITE)
+	rl.EndTextureMode()
+	columns :: proc() -> int {
+		mask := blend_mask_image()
+		defer rl.UnloadImage(mask)
+		if mask.data == nil do return -1
+		px := ([^]rl.Color)(mask.data)
+		n := 0
+		for i in 0 ..< PALETTE_SLOTS_MAX {
+			x0, x1 := i * int(WIDTH) / PALETTE_SLOTS_MAX, (i + 1) * int(WIDTH) / PALETTE_SLOTS_MAX
+			all := true
+			for y in 0 ..< int(HEIGHT) {
+				for x in x0 ..< x1 do if !blend_marked(px[y * int(WIDTH) + x]) do all = false
+				if !all do break
+			}
+			if all do n += 1
+		}
+		return n
+	}
+	ride_draw_setup()
+	screen_blend_begin()
+	draw_mapped(strip, ride_mask_map(), 1)
+	rl.EndTextureMode()
+	ride = columns()
+	screen_blend_begin()
+	layer := Layer{sprite = {texture = tex, frame_w = WIDTH, frame_h = HEIGHT, frames = 1, w = PALETTE_SLOTS_MAX, h = ROWS, scale = f32(WIDTH) / PALETTE_SLOTS_MAX}}
+	draw_layer_mark(layer, 0, rl.RED)
+	rl.EndTextureMode()
+	title = columns()
+	return
 }
 
 // `!palette force <name|rotate|off>`.

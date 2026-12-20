@@ -1,6 +1,9 @@
 package palette
 
 import ne "../../../"
+import ui "../../ui"
+import "core:fmt"
+import "core:os"
 import "core:strings"
 import "core:testing"
 
@@ -102,4 +105,30 @@ a_new_palette_is_the_cards_own :: proc(t: ^testing.T) {
 	testing.expect(t, ok, why)
 	// A new card names no slot: the names are the game's to give.
 	testing.expect(t, strings.contains(text, "slot 6 20\n"), text)
+}
+
+// In a game that keeps slots for its boxes (game.limits, `kept`), a new
+// palette starts with them, and one that breaks them is never saved.
+@(test)
+a_palette_that_breaks_the_kept_slots_is_not_saved :: proc(t: ^testing.T) {
+	dir, err := os.make_directory_temp("", fmt.tprintf("nart_kept_%v_*", os.get_pid()), context.allocator)
+	testing.expect(t, err == nil)
+	defer delete(dir)
+	defer os.remove_all(dir)
+	os.make_directory(fmt.tprintf("%v/assets", dir))
+	limits := fmt.tprintf("%v/assets/game.limits", dir)
+	testing.expect(t, ne.write_data_file(limits, "pixel_limit 4\npalette_limit 6\nkept paper 13 55\n"))
+	path := fmt.tprintf("%v/assets/fresh.palette", dir)
+	e: Editor
+	open(&e, path)
+	defer close(&e)
+	testing.expect_value(t, e.doc.palette[13], 55)
+	status: ui.Status
+	defer ui.status_destroy(&status)
+	testing.expect(t, save(&e, &status), status.text)
+	e.doc.palette[13] = 61
+	testing.expect(t, !save(&e, &status))
+	testing.expect(t, strings.contains(status.text, "not saved: slot 13 is EGA 61; game.limits keeps slot 13 for the boxes' paper as EGA 55"), status.text)
+	text, _ := ne.read_data_file(path, context.temp_allocator)
+	testing.expect(t, strings.contains(text, "slot 13 55\n"), text)
 }

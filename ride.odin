@@ -1,6 +1,7 @@
 package nengine
 
 import "core:math"
+import "core:strings"
 import rl "vendor:raylib"
 
 // Seeing through something else's eyes.
@@ -42,10 +43,23 @@ import rl "vendor:raylib"
 // under and coming back (`on_ride_end`), and what her body being *there* means
 // — `ride_body` says where it was left, and saves say it too.
 //
-// **Colours stay inside the palette.** A host's `colours` maps each of the
-// sixteen bEGA colours to another of them, so a near-monochrome night view is
-// still sixteen-colour art. `palette_map_tones` builds one from a few tones and
-// a sensitivity. Anything not in bEGA is taken to its nearest first.
+// **A host sees in a palette of its own** (`palette`): its view is shown
+// through `<palette>.palette`, or `<palette>.<light>.palette` in a light
+// that has one, as a room's paintings are found (host_palette). A glance into
+// another room may name its own (`Glance.palette`), as it names its own zoom:
+// a palette says what a room's slots show. Animals do not see as we do, and a
+// palette is the screen's own way of saying so: the room's slots, other
+// colours. The handover shows her room in its palette and the host's view in
+// the host's, each pixel one or the other, by the handover's own dither
+// (screen_blend_begin). The slots the game keeps for its boxes (limits.odin,
+// `kept`) are set into a host's palette in the hour's light, so the words
+// read the same through its eyes, in every light.
+//
+// **The old way, kept as a fallback:** a host with no palette may give
+// `colours`, a map from each slot to another, drawn into the canvas before
+// the room's palette, so a near-monochrome night view is still the game's
+// slots. `palette_map_tones` builds one from a few tones and a sensitivity.
+// A host names a palette or a map, not both (palette_names_check).
 
 Host :: struct {
 	name:      string,       // the noun, and an object in the room by that name
@@ -56,7 +70,8 @@ Host :: struct {
 	room:      string,       // "": any room with an object by its name. Set, only that room —
 	                         // the same animal in two places, looking at two things
 	camera:    Ride_Camera,
-	colours:   Palette_Map,  // zero value is the identity — see palette_map_same
+	palette:   string,       // its view's own palette, by name (host_palette); "" for none
+	colours:   Palette_Map,  // with no palette: a slot map (the old way); zero is the identity — see palette_map_same
 	attention: []Glance,
 }
 
@@ -68,6 +83,7 @@ Glance :: struct {
 	secs:   f32,
 	line:   string,  // said the first time this glance comes round in a ride
 	zoom:   f32,     // 0: the host's own
+	palette: string, // its own palette, found as the host's is; "": the host's (a host with a map has none)
 	leaves: bool,    // when it is over, the ride is over
 	only:   string,  // a condition: a glance that is false is skipped, so a
 	                 // loop can look into tent three only while somebody is in it
@@ -259,11 +275,55 @@ lightness :: proc(c: rl.Color) -> f32 {
 	return math.pow(0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2], 1 / 2.2)
 }
 
-// The map a host actually uses: its own, or the identity if it gave none.
+// The map a host actually uses: its own, or the identity if it gave none or
+// sees in a palette of its own.
 @(private)
 host_map :: proc(h: ^Host) -> Palette_Map {
-	if h.colours == {} do return palette_map_same()
+	if h.colours == {} || h.palette != "" do return palette_map_same()
 	return h.colours
+}
+
+// The palette a host's view is shown in, in light `l` (the hour's: a host's
+// view is drawn in it, room_light): the glance's own (`g.palette`) if it
+// names one, else the host's; that palette's file for the light,
+// `<palette>.<light>`, else the light that light borrows from (light_fallback,
+// as a painting does), else `<palette>` itself; and the game's kept slots
+// (limits.odin) set to that light's colours, since one file may serve every
+// light. `name` is the file's name; `found` false when neither names one or
+// the file is not loaded (`p` is then the default, palette_named's).
+host_palette :: proc(a: ^Assets, h: ^Host, g: ^Glance, l: Light) -> (p: Palette, name: string, found: bool) {
+	base := h.palette if h != nil else ""
+	if g != nil && g.palette != "" do base = g.palette
+	if base == "" {
+		p, _ = palette_named(a, "")
+		return p, "", false
+	}
+	p, name, found = palette_lit(a, base, l)
+	if found && a != nil do palette_set_kept(&p, a.limits, l)
+	return
+}
+
+// The glance a ride is on, going under and coming back too (ride_glance
+// says nil then): the handover blends into the first glance's palette.
+ride_seen_glance :: proc(w: ^World) -> ^Glance {
+	if w.ride.phase == .None || w.ride.host < 0 || w.ride.host >= len(w.hosts) do return nil
+	h := &w.hosts[w.ride.host]
+	if w.ride.glance < 0 || w.ride.glance >= len(h.attention) do return nil
+	return &h.attention[w.ride.glance]
+}
+
+// A palette found as a painting is: `<base>.<light>`, then the lights `l`
+// borrows from (light_fallback), then `<base>` itself.
+palette_lit :: proc(a: ^Assets, base: string, l: Light) -> (p: Palette, name: string, found: bool) {
+	at := l
+	for _ in Light {
+		n := strings.concatenate({base, LIGHT_SUFFIX[at]}, context.temp_allocator)
+		if q, ok := palette_named(a, n); ok do return q, n, true
+		if at == .Day do break
+		at = light_fallback(at)
+	}
+	p, _ = palette_named(a, "")
+	return p, "", false
 }
 
 // --- Running it ---
@@ -501,6 +561,17 @@ draw_ride_canvas :: proc(w: ^World) {
 		draw_mapped(ride_world_tex, greys, grey)
 	}
 	if shown > 0 do draw_mapped(ride_view_tex, host_map(h), shown)
+	// A host with a palette of its own, half way over: its pixels, the ones
+	// the dither above just drew, are shown in its palette and the rest in
+	// her room's (screen_palette_rule gives hers until the handover is done).
+	if seen, _, has := host_palette(w.assets, h, ride_seen_glance(w), light_now(w)); has && shown > 0 && handover < 1 {
+		rl.EndTextureMode()
+		screen_blend_begin()
+		band_h := room_height(&w.scenes[w.ride.cam_room])
+		draw_mapped(ride_view_tex, ride_mask_map(), shown, band_h)
+		screen_blend_end(screen_palette_now(w), seen, w.assets)
+		rl.BeginTextureMode(target)
+	}
 	// A tilted camera spills the room into the band under the picture, and a
 	// host's colours would turn the band itself blue. After both, keep it black.
 	band := i32(room_height(current_scene(w)))
@@ -510,8 +581,20 @@ draw_ride_canvas :: proc(w: ^World) {
 	draw_announcement(w) // one marked in_ride, over the host's view
 }
 
+// The blend mask's mark for a host's view: every slot to slot 4, whose key's
+// red (0xAA) is over half, the pass's test (blend_marked). A slot's own key
+// will not do: black's, blue's, green's and cyan's have little red, and about
+// half of the keys past 15 too.
+ride_mask_map :: proc() -> (m: Palette_Map) {
+	for &v in m do v = 4
+	return
+}
+
+// A view drawn through a map, only the pixels the ordered dither gives
+// `amount` (0 to 1). `rows`, when given, draws only that many from the top:
+// a host's room, not the band under it.
 @(private)
-draw_mapped :: proc(tex: rl.RenderTexture2D, m: Palette_Map, amount: f32) {
+draw_mapped :: proc(tex: rl.RenderTexture2D, m: Palette_Map, amount: f32, rows: f32 = 0) {
 	if amount <= 0 do return
 	from, to := palette_map_uniforms(m)
 	a, cell := amount, f32(WIDTH) / 320 // one art pixel
@@ -521,7 +604,12 @@ draw_mapped :: proc(tex: rl.RenderTexture2D, m: Palette_Map, amount: f32) {
 	rl.SetShaderValue(s, rl.GetShaderLocation(s, "amount"), &a, .FLOAT)
 	rl.SetShaderValue(s, rl.GetShaderLocation(s, "cell"), &cell, .FLOAT)
 	rl.BeginShaderMode(s)
-	rl.DrawTextureRec(tex.texture, {0, 0, f32(WIDTH), -f32(HEIGHT)}, {}, rl.WHITE)
+	if rows > 0 {
+		h := min(rows, f32(HEIGHT))
+		rl.DrawTextureRec(tex.texture, {0, f32(HEIGHT) - h, f32(WIDTH), -h}, {}, rl.WHITE)
+	} else {
+		rl.DrawTextureRec(tex.texture, {0, 0, f32(WIDTH), -f32(HEIGHT)}, {}, rl.WHITE)
+	}
 	rl.EndShaderMode()
 }
 

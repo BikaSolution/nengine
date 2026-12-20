@@ -197,6 +197,7 @@ assets_load_folder :: proc(a: ^Assets, dir: string, sprite_scale: f32 = 1) -> (l
 	} else if found {
 		limits_destroy(&a.limits)
 		a.limits = l
+		if partial := limits_kept_partial(l); partial != "" do fmt.eprintfln("limits: %v", partial)
 	}
 	loaded = assets_scan_folder(a, dir, sprite_scale)
 	for name, f in a.audio {

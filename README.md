@@ -385,6 +385,21 @@ The engine's themes, all in bEGA:
   cyan caption with a blue label, at sunrise a magenta rule and a pink
   caption (yellow, light magenta one in four).
 
+**A theme in the kept slots**: `comic_kept(assets.limits)` gives the comic
+drawn in the five slots a game keeps for its boxes (Palettes, "Kept
+slots"), and false while any of the five is not named. Cream paper, black
+words, the quiet voice and what cannot be picked in dark grey, names and the
+rule in the rule slot, captions, picked rows and title tabs in the caption
+slot, the portrait on cream; a row or button that cannot be picked is
+outlined in its faded ink (`Comic.faded_lines`), and a card is cream on
+black (`card_ground`, `card_ink`). The theme is one for every light: the
+palette moves the rule and caption with the light. `kept_key(limits, role)`
+is a role's slot for a game's own pages (a notebook, a score page).
+
+```odin
+if c, ok := ne.comic_kept(assets.limits); ok do ne.set_look(.Comic, c)
+```
+
 **A theme for each light**: `set_look_lit(.Comic, by_light)` instead of
 `set_look`. Each frame, before anything is drawn, the comic takes the theme
 for `w.light`, the light the player sees (light.odin), so the boxes change
@@ -1717,17 +1732,43 @@ a game sets the sixteen for each screen. nengine does the same
 | a room | `room_palette`: for the light it is drawn in, the last `palette <light> <name> [when=]` line whose condition holds; a light with no line and no painting of its own takes the palette of the light whose painting it borrows; else the default |
 | a game's overlay (the notebook) | its `Overlay.palette`, else the screen under it |
 | an announcement | its `palette`, else its close-up's own; else the screen under it. Over a ride too |
-| a ride | her room until the host's view first shows, then the host's room in its light |
-| a peep's close-up | its aperture's `palette=<name>`; else its painted far half's own; else the far room's in the far room's light, if that names one; else the room she stands in |
-| a conversation's close-up | the picture's own (`palette <name>` in its `.sprite`), else the default |
-| a cutscene | its `palette=<name>` on the `cut` line; else over a painted shot the shot's own or the default, over the room the room's |
-| a conversation's card | the default |
-| the title | `Menu.palettes`: before its dusk is half way, and after |
+| a ride | a host with a palette of its own (`Host.palette`, or the glance's own, `Glance.palette`): her room until the handover is done, the host's view coming in through its palette by the mask (below), then the host's palette in the hour's light, with that light's kept slots. A host without: her room until its view first shows, then the host's room in its light |
+| a peep's close-up | its aperture's `palette=<name>`, found by the far room's light as a host's is; else its painted far half's own; either with that light's kept slots; else the far room's in the far room's light, if that names one; else the room she stands in |
+| a conversation's close-up | the picture's own (`palette <name>` in its `.sprite`), else the default with the hour's kept slots |
+| a cutscene | its `palette=<name>` on the `cut` line; else over a painted shot the shot's own or the default (with the hour's kept slots), over the room the room's |
+| a conversation's card | the default, with the hour's kept slots |
+| the title | `Menu.palettes`: before its dusk is half way, and after; over layers that dissolve, the first with the turned pixels in the second (below) until every pixel has turned |
 | a logo | its picture's own, faded through `palette_faded`; else the default, faded by alpha under the card's own sixteen and through `palette_faded` under any other (`splash_fades_through`) |
 | saves, the menu bar, the death box | the room's: they are over it |
 
-The ride's host maps and the people's tint (`Palette_Map`, slot to slot) are
-drawn into the canvas before the pass, as they always were.
+The people's tint and a host's map (`Palette_Map`, slot to slot) are drawn
+into the canvas before the pass, as they always were.
+
+**Two palettes on one screen.** A ride's handover and a title's dusk show two
+views at once, each in its own palette. `screen_blend_begin()` opens a mask
+the canvas's size; what is drawn into it until `screen_blend_end(first,
+second, assets)` marks pixels as the second's, and the next pass shows those
+through `second` and the rest through `first`, for one frame. Each pixel is
+wholly one palette or the other, so the screen is a dither of the two, as the
+dissolve between the views already is. The second palette's kept slots are
+the first's (`palette_with_kept`), so the boxes never flicker between them:
+**a handover's boxes stay steady only when the game keeps slots**. Without
+`kept` lines the title does not blend at all and cuts to its second palette
+half way, as before; a ride does blend, and the boxes over it may change.
+The ride draws the host's view into the mask with the handover's own ordered
+dither, through a map that sends every slot to slot 4 (`ride_mask_map`); the
+title draws each dissolving layer's turned pixels (`Dissolve.mask`) through
+a shader that marks every opaque texel (`blend_mark_begin`). A pixel is the
+second's when the mask's red is over half (`blend_marked`): draw into the
+mask in red, through one of those two, never in a slot's own key (black's,
+blue's, green's and cyan's have little red). `palette_apply_blend` is the
+CPU twin, `!palette` holds the window against it (`two palettes by a mask: N
+px in the second`), and `!palette pass` checks the pass with a checker mask
+and draws every slot key into the mask both ways (`the mask's marks, every
+slot key: ... 64 of 64`). A blended frame shows two palettes, so it holds
+more than 16 colours (up to 27 in a 4-6 game: 16 and the second's 11 that
+are not kept); `!palette audit` counts one palette's. Through black was
+weighed and refused: it would fade the boxes too.
 
 **Choose a room's palette with `room_palette(w, sc, light)`**, which returns
 the palette, its name, the light whose line it is, and whether the file is
@@ -1758,6 +1799,71 @@ The title and an overlay name theirs in Odin:
 menu.palettes = {"title_day", "title_night"} // before the dusk is half way, and after
 w.overlay = ne.Overlay{draw = draw_notebook, palette = "notebook"}
 ```
+
+### Kept slots: the boxes in every palette
+
+A game may keep slots for its text boxes, so that a palette can move every
+other slot and the boxes still read. `kept` lines in `game.limits` name a
+role, a slot and its EGA colour, one for every light or one a light:
+
+```text
+kept ink     0  0
+kept paper   3  55
+kept quiet   8  56
+kept rule    5  day 20 sunset 4 night 1 sunrise 20
+kept caption 14 day 62 sunset 46 night 59 sunrise 62
+```
+
+The slots here are an example. Which a game keeps is its own choice: the
+ones its pictures paint least (a kept slot shows the boxes' colour in every
+palette), never one a clue's colour is pinned to.
+
+- **Every palette the game loads must show them** (`palette_kept_fault`):
+  a slot the same in every light must be that colour; the slots that change
+  with the light must be one light's set. A palette that does not is refused
+  at load with its line and the kept line's.
+- **By light** (`palette_names_check`), where the light a palette is shown
+  in is known: every palette a room shows in a light, by its lines for that
+  light (a borrowed light's included), carries that light's set, and so does
+  the default where a room has no line for a light, or only lines with a
+  `when=`; a host's, a glance's and a peep's `<palette>.<light>` file, and
+  the file a light borrows (sunrise shows `<palette>.sunset` when there is
+  no `<palette>.sunrise`), carries the light it is shown in; and a picture
+  painted for one light (`<name>.night`) that names its own palette carries
+  that light's. Only that light's: a `<name>.sunset` shown at sunrise for
+  want of a sunrise painting is not held to sunrise.
+- **Set in as it is shown**: a host's, a glance's or a peep's base file
+  (`<palette>` itself, shown in every light with no file of its own) is
+  given the hour's kept colours (`palette_set_kept`, in `host_palette` and
+  the peep's), so the boxes over a ride or a peep are the hour's in every
+  light. nart's `--seen "host <palette> <light>"` does the same. **With no
+  palette of its own, a close-up, a card or a cut shot takes the hour's
+  pair**: the default it shows is given the room's light's kept colours
+  (`named_screen`).
+- **Not checked by light**, held only to some light's set at load: a cut's
+  `palette=`, an announcement's, an overlay's, the title's two, and the own
+  palette of a close-up or cut shot with no light in its name. Those show
+  their own pair whatever the hour: give such a picture a painting (or a
+  palette) for each light it is seen in, or accept its pair.
+- **A kept slot is paint too.** A picture shown in one light only may use
+  that light's rule and caption colours as two of its sixteen; a picture
+  shared by lights (a base painting a light borrows, a character, which is
+  seen in every light) may not, or its paint changes with the hour.
+  `nart palette check --kept <file>...` says which pixels paint in a kept
+  slot: a fault for a character, or for a sprite shown in lights where the
+  slot is not one colour; a note otherwise (charfile's `kept_paint`, the
+  same words). Portraits, inventory pictures and thumbnails are pictures
+  like any other: they are not kept, and on a ride they take the host's
+  colours.
+- **All five or none.** The comic in the kept slots (`comic_kept`) needs
+  all five roles; a game that names some but not all keeps the boxes in
+  their theme, and the load says so once (`limits: kept: no caption line;
+  ...`). More roles (a portrait's frame, a caption's second colour) would
+  be more role names in `Kept_Role` and `kept` lines: that is how the list
+  grows.
+- A game with no `kept` lines behaves exactly as before. `nart palette new
+  --light <light>` seeds a new palette with them; `nart palette check` and
+  charfile say the same words as the load.
 
 ### Palette files
 
@@ -1856,6 +1962,7 @@ deliberate change:
 pixel_limit 4              # bits a pixel holds: 4 is 16 slots, 5 is 32, 6 is 64
 palette_limit 6            # bits of colour a slot shows: 6 is the card's 64
 default_palette default    # optional: a screen that names none is shown in this one
+kept paper 3 55            # optional: slots kept for the text boxes (Palettes, "Kept slots")
 ```
 
 - **The pixel limit** is how many slots the game's pictures and palettes
@@ -1916,7 +2023,8 @@ sixteen-slot game is mapped exactly as before there were more.
   palette. `palette_map_tones` measures lightness on the stored colours, not
   on the screen's palette.
 - **The text boxes are slots too**, so a palette that moves a slot the boxes
-  use repaints every box. The built-in comic themes use: `COMIC_BEGA` 0, 4, 7,
+  use repaints every box, unless the game keeps them (`kept`, and the comic
+  from `comic_kept`: five slots in all). The built-in comic themes use: `COMIC_BEGA` 0, 4, 7,
   8, 14 and 15; `COMIC_PARCHMENT` those and 6; `COMIC_PARCHMENT_LIT` by the
   light, day as `COMIC_PARCHMENT`, sunset adding 12, night 1 and 11, sunrise 5
   and 13 (twelve slots in all). The comic's theme follows the light, not the
@@ -2343,11 +2451,25 @@ w.hosts = HOSTS[:] // ne.Host{name = "stoat", from = 20*60, until = 28*60, camer
 - **The camera** is `zoom` (never below 1: a host cannot see past the edge of
   what was painted), `tilt` in degrees, and `sway`, which is how badly it keeps
   still.
-- **Colours stay in the palette.** `colours` is a `Palette_Map` — for each
-  slot, the slot it becomes — applied by a shader over the whole view. A map
-  written by hand names the sixteen: `palette_map_of({...})`.
+- **A host sees in a palette of its own.** `palette = "owl_eyes"` names it:
+  in each light the file `<palette>.<light>` (`owl_eyes.night.palette`), else
+  the light that light borrows from, else `<palette>` itself
+  (`host_palette`, `palette_lit`). A glance into another room may name its
+  own (`Glance.palette`, found the same way), since a room's slots have jobs
+  of their own. A glance palette belongs to a room: two glances into one room
+  that name different palettes change palettes while the camera eases
+  between them, a pop, and nothing checks it. A light's own file carries that light's kept slots (checked
+  at load), and the base file is given the hour's as it is shown, so in a
+  game that keeps slots the boxes over the view are the hour's in every
+  light; `nart <picture> --seen "host owl_eyes night"` previews it. The
+  handover blends her room's palette and the host's, a pixel each, by the
+  mask (Palettes).
+- **Or through a map, the older way.** `colours` is a `Palette_Map` — for
+  each slot, the slot it becomes — applied by a shader over the whole view.
+  A map written by hand names the sixteen: `palette_map_of({...})`.
   `palette_map_tones({1, 8, 7, 15}, 1.4)` is a near-monochrome eye that sees
-  more than we do; `palette_map_tones({0, 8, 7, 15})` is plain grey.
+  more than we do; `palette_map_tones({0, 8, 7, 15})` is plain grey. A host
+  names a palette or a map, never both (a load error).
 - **A glance can have a condition and an action.** `only=` skips it while false
   — the stoat looks into tent three only while somebody is in it — and
   `on_look` runs each time it comes round, which is where seeing something

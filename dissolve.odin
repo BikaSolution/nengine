@@ -108,6 +108,19 @@ Dissolve :: struct {
 	done:     int,
 	sprite:   Sprite, // `from`'s sprite, drawing `shown` instead
 	ok:       bool,   // false: the two paintings are not the same size, and it cuts at half way instead
+	// Which of the shown pixels have turned: red where one has, black where
+	// it has not, with the shown pixel's alpha. Drawn into the screen's blend
+	// mask (screen_blend_begin), it shows the turned pixels through the
+	// later painting's palette (menu.odin, Menu.palettes).
+	mask:        []rl.Color,
+	mask_sprite: Sprite,
+}
+
+// The mask's pixels on to `want`, as dissolve_step turns the shown ones.
+dissolve_mask_step :: proc(mask, from, to: []rl.Color, order: []i32, done, want: int) {
+	upto := clamp(want, 0, len(order))
+	for i in done ..< upto do mask[order[i]] = {255, 0, 0, to[order[i]].a}
+	for i in upto ..< done do mask[order[i]] = {0, 0, 0, from[order[i]].a}
 }
 
 // Reads both paintings back and makes the picture to show. Each layer can
@@ -130,6 +143,12 @@ dissolve_make :: proc(from, to: Sprite, seed: u64 = DISSOLVE_SEED) -> (d: Dissol
 	d.sprite = from
 	d.sprite.texture = rl.LoadTextureFromImage(img)
 	rl.SetTextureFilter(d.sprite.texture, .POINT)
+	d.mask = make([]rl.Color, len(d.from))
+	for c, i in d.from do d.mask[i] = {0, 0, 0, c.a}
+	img.data = raw_data(d.mask)
+	d.mask_sprite = from
+	d.mask_sprite.texture = rl.LoadTextureFromImage(img)
+	rl.SetTextureFilter(d.mask_sprite.texture, .POINT)
 	d.ok = true
 	return
 }
@@ -140,12 +159,16 @@ dissolve_set :: proc(d: ^Dissolve, progress: f32) {
 	if !d.ok do return
 	want := dissolve_count(progress, len(d.order))
 	if want == d.done do return
+	dissolve_mask_step(d.mask, d.from, d.to, d.order, d.done, want)
 	d.done = dissolve_step(d.shown, d.from, d.to, d.order, d.done, want)
 	rl.UpdateTexture(d.sprite.texture, raw_data(d.shown))
+	rl.UpdateTexture(d.mask_sprite.texture, raw_data(d.mask))
 }
 
 dissolve_free :: proc(d: ^Dissolve) {
 	if d.sprite.texture.id != 0 && d.ok do rl.UnloadTexture(d.sprite.texture)
+	if d.mask_sprite.texture.id != 0 && d.ok do rl.UnloadTexture(d.mask_sprite.texture)
+	delete(d.mask)
 	delete(d.from)
 	delete(d.to)
 	delete(d.shown)

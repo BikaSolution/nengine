@@ -72,8 +72,12 @@ Menu :: struct {
 	// choices. A car going by, say. t is seconds since the menu opened.
 	extra:    proc(t: f32),
 
-	// The screen's palette before its dusk is half way and after, as
-	// `lights`, by name (screen_palette.odin). "": the default.
+	// The screen's palette before its dusk and after, as `lights`, by name
+	// (screen_palette.odin). "": the default. Two that differ, over layers
+	// that dissolve: each pixel is shown in the palette of the painting it
+	// has from (the turned ones in the second, by the dissolves' masks,
+	// screen_blend_begin), and the boxes in the first's kept slots. Over
+	// layers that do not dissolve, the second from half way.
 	palettes: [2]string,
 
 	// A line under the choices, for when picking one couldn't be done:
@@ -191,6 +195,7 @@ draw_menu :: proc(m: ^Menu, w: ^World = nil) {
 		draw_comic_menu(m)
 		if m.about_open do draw_comic_about(m)
 		if w != nil && screen_open(w) != .None do screen_draw(w)
+		menu_blend(m, dusk, w.assets if w != nil else nil)
 		end_canvas(palette = menu_palette(m, dusk, w.assets if w != nil else nil))
 		return
 	}
@@ -247,31 +252,83 @@ draw_menu :: proc(m: ^Menu, w: ^World = nil) {
 	if m.about_open do draw_boxes_about(m)
 	if w != nil && screen_open(w) != .None do screen_draw(w)
 
+	menu_blend(m, dusk, w.assets if w != nil else nil)
 	end_canvas(palette = menu_palette(m, dusk, w.assets if w != nil else nil))
+}
+
+// Whether the title's dusk shows two palettes at once: two that differ, over
+// a layer that can dissolve (a night painting the size of its first), in a
+// game that keeps slots for its boxes (limits.odin, `kept`): with none to
+// share, the boxes and choices would dither between the two, so such a game
+// cuts at half way as before. Said from the layers, not the dissolves,
+// which are made at the first draw.
+@(private)
+menu_blends :: proc(m: ^Menu, assets: ^Assets) -> bool {
+	if m.palettes[0] == m.palettes[1] || assets == nil || assets.limits.kept_named == {} do return false
+	for l in m.layers {
+		a, b := l.sprite.texture, l.night.texture
+		if a.id != 0 && b.id != 0 && a.width == b.width && a.height == b.height do return true
+	}
+	return false
+}
+
+// While the dusk is under way, the turned pixels into the blend mask, layer
+// over layer as they are drawn (a layer that does not dissolve hides those
+// under it), for the pass to show in the second palette. Inside the canvas;
+// it is left open again.
+@(private)
+menu_blend :: proc(m: ^Menu, dusk: f32, assets: ^Assets) {
+	if !menu_blends(m, assets) || dusk <= 0 || dusk >= 1 do return
+	rl.EndTextureMode()
+	screen_blend_begin()
+	for i in 0 ..< len(m.layers) {
+		l := menu_layer_now(m, i, dusk)
+		if i < len(m.dissolves) && m.dissolves[i].ok {
+			l.sprite = m.dissolves[i].mask_sprite
+			draw_layer(l, m.time)
+		} else if l.night.texture.id != 0 && dusk >= 0.5 {
+			draw_layer_mark(l, m.time, rl.RED) // cut to its night at half way
+		} else {
+			draw_layer_mark(l, m.time, rl.BLACK) // hides the turned pixels under it
+		}
+	}
+	first, _ := palette_named(assets, m.palettes[0])
+	second, _ := palette_named(assets, m.palettes[1])
+	screen_blend_end(first, second, assets)
+	rl.BeginTextureMode(target)
 }
 
 // The title's palette at this point of its dusk: the second once the dusk
 // is half way, as the comic's boxes change; the game's default
 // (palette_default) where none is named, or with no assets to find it in.
 menu_palette :: proc(m: ^Menu, dusk: f32, assets: ^Assets) -> Palette {
-	p, _ := palette_named(assets, menu_palette_name(m, dusk))
+	p, _ := palette_named(assets, menu_palette_name(m, dusk, assets))
 	return p
 }
 
 // The name of the title's palette at this point of its dusk; "" for none.
-menu_palette_name :: proc(m: ^Menu, dusk: f32) -> string {
+menu_palette_name :: proc(m: ^Menu, dusk: f32, assets: ^Assets) -> string {
+	// Blended (menu_blend): the first until every pixel has turned.
+	if menu_blends(m, assets) do return m.palettes[1] if dusk >= 1 else m.palettes[0]
 	return m.palettes[1] if dusk >= 0.5 else m.palettes[0]
 }
 
 // The title's palette for the harness: `<name>: <numbers>`, or `(default:
 // <which>): <numbers>`.
 menu_palette_words :: proc(m: ^Menu, dusk: f32, assets: ^Assets) -> string {
-	name := menu_palette_name(m, dusk)
+	name := menu_palette_name(m, dusk, assets)
 	if name == "" {
 		_, d := palette_default(assets)
 		name = fmt.tprintf("(default: %v)", d if d != "" else "built in")
 	}
-	return fmt.tprintf("%v: %v", name, palette_text(menu_palette(m, dusk, assets), size = assets_slots(assets)))
+	said := fmt.tprintf("%v: %v", name, palette_text(menu_palette(m, dusk, assets), size = assets_slots(assets)))
+	if menu_blends(m, assets) && dusk > 0 && dusk < 1 {
+		// As the pass shows it: the first's kept slots (screen_blend_end).
+		second, _ := palette_named(assets, m.palettes[1])
+		second = palette_with_kept(second, menu_palette(m, dusk, assets), assets)
+		said = fmt.tprintf("%v, the turned pixels in %v: %v", said, m.palettes[1], palette_text(second, size = assets_slots(assets)))
+	}
+	return said
 }
 
 @(private)
@@ -315,11 +372,26 @@ menu_layer_now :: proc(m: ^Menu, i: int, dusk: f32) -> Layer {
 // both drawn by this.
 @(private)
 draw_layer :: proc(l: Layer, time: f32) {
+	draw_layer_tinted(l, time, rl.WHITE)
+}
+
+// A layer drawn into the blend mask in `tint` (red: the second palette's;
+// black: the first's), through the mark shader, so its dark keys are marked
+// as its light ones are (a tint alone multiplies the key's red).
+@(private)
+draw_layer_mark :: proc(l: Layer, time: f32, tint: rl.Color) {
+	blend_mark_begin()
+	draw_layer_tinted(l, time, tint)
+	blend_mark_end()
+}
+
+@(private)
+draw_layer_tinted :: proc(l: Layer, time: f32, tint: rl.Color) {
 	w := f32(l.sprite.frame_w)
 	if w <= 0 do return
 	frame := layer_frame(l, time)
 	for x := layer_offset(time, l.speed, w); x < f32(WIDTH); x += w {
-		draw_sprite_at(l.sprite, frame, i32(x), i32(l.y))
+		draw_sprite_at(l.sprite, frame, i32(x), i32(l.y), tint)
 	}
 }
 

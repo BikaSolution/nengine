@@ -38,7 +38,7 @@ a_limits_file_refuses_what_is_not_built :: proc(t: ^testing.T) {
 		{"pixel_limit 4\npalette_limit 5\n", "line 2: palette_limit 5: not built yet; the engine has only 6 (the EGA card's 64 colours)"},
 		{"pixel_limit four\npalette_limit 6\n", "line 1: pixel_limit four: not a number of bits"},
 		{"pixel_limit 4\npalette_limit 6\npixel_limit 5\n", "line 3: pixel_limit again (first on line 1)"},
-		{"pixel_limit 4\npalette_limit 6\ncolours 16\n", "line 3: \"colours\" is not a limits line (pixel_limit, palette_limit, default_palette)"},
+		{"pixel_limit 4\npalette_limit 6\ncolours 16\n", "line 3: \"colours\" is not a limits line (pixel_limit, palette_limit, default_palette, kept)"},
 		{"pixel_limit 4 6\npalette_limit 6\n", "line 1: a pixel_limit line is `pixel_limit <bits>`"},
 		{"palette_limit 6\n", "no `pixel_limit <bits>` line"},
 		{"pixel_limit 5\n", "no `palette_limit <bits>` line"},

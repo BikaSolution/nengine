@@ -511,6 +511,25 @@ seen_resolve :: proc(s: ^Seen, key: string) -> (p: ne.Palette, label: string, li
 		name: string
 		p, name = ne.palette_default(&b.assets)
 		label = fmt.tprintf("%v  (the game's default)", name) if name != "" else "the card's own  (built in)"
+	case strings.has_prefix(key, "host "):
+		// A host's own palette (Host.palette) in a light, found as the game
+		// finds it (ne.palette_lit): `<palette>.<light>`, the light it
+		// borrows from, then `<palette>`, with the light's kept colours set
+		// in. The light is day's if none is said.
+		words := strings.fields(key[len("host "):], context.temp_allocator)
+		if len(words) < 1 || len(words) > 2 do return {}, "", "", false
+		l := ne.Light.Day
+		if len(words) == 2 {
+			read: bool
+			l, read = ne.light_from_word(words[1])
+			if !read do return {}, "", "", false
+		}
+		name: string
+		found: bool
+		p, name, found = ne.palette_lit(&b.assets, words[0], l)
+		if !found do return {}, "", "", false
+		ne.palette_set_kept(&p, b.assets.limits, l) // the light's kept colours, as the game shows it (host_palette)
+		label = fmt.tprintf("%v  (host %v at %v)", name, words[0], ne.light_word(l))
 	case strings.has_prefix(key, "palette "):
 		word := strings.trim_space(key[len("palette "):])
 		if names_a_file(word) {

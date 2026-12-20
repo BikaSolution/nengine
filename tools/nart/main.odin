@@ -50,8 +50,8 @@ import rl "vendor:raylib"
 main :: proc() {
 	// `--game <folder>`: the game a picture is seen in when its path does not
 	// say (pixel's game_assets). `--seen <choice>`: what a picture is seen
-	// through (pixel's seen.odin): `default`, `palette <name or file>`, or
-	// `<room> <light> [line]`; for the editor, and for `sprite png` and
+	// through (pixel's seen.odin): `default`, `palette <name or file>`,
+	// `host <palette> [light]` or `<room> <light> [line]`; for the editor, and for `sprite png` and
 	// `character png`. Both may stand anywhere on the line.
 	args := make([dynamic]string, context.temp_allocator)
 	for i := 1; i < len(os.args); i += 1 {
@@ -147,6 +147,8 @@ usage :: proc() {
                                      (no line: the room as it opens)
   nart <file> --seen "palette <name>"         ... or one palette, or default
   nart <file> --seen "palette <path.palette>" ... or a palette file (a draft)
+  nart <file> --seen "host <palette> [light]" ... or a host's own palette in a
+                                     light, found as the game finds it
   nart <file> --game <folder>        the game it is seen in, when its path
                                      does not say (else: the assets folder in
                                      the path, or the first one above it)
@@ -186,11 +188,16 @@ colour            (.sprite and .char alike)
                                      (a colour: a slot of the game's, or hex AA5500)
 
 palette           (nengine's README, "Palettes")
-  palette new <file.palette> [from.palette]  the card's own colours, or a copy
+  palette new <file.palette> [from.palette] [--light <light>]
+                                     the card's own colours, or a copy, with
+                                     the game's kept slots (day's, or the light's)
   palette check [--slots] <file>...  a .palette, a game.limits, or a picture's
                                      legends and its palette line: slots in the
                                      game's range, names known
                                      (--slots: an RGBA legend is a fault too)
+  palette check --kept <file>...     a picture's pixels in the game's kept slots:
+                                     a fault for a character, or a sprite shown
+                                     in lights where the slot is not one colour
   palette sheet <room> [out.png] [--scale N] [--with <char>,...]
           [--flags <flag>,...] [--try <light>=<file.palette>]
                                      the room in each light it has, through each
