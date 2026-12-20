@@ -179,6 +179,28 @@ leave_menu :: proc(m: ^Menu) {
 	m.dissolves = nil
 }
 
+// The title's comic for its dusk `dusk`, before its boxes are drawn: the
+// boxes in the light the picture is in, as a room's are (set_look_lit); in
+// the kept slots (set_look_kept), those of the light its palette was built
+// for (menu_kept_light).
+menu_follow_light :: proc(m: ^Menu, dusk: f32, assets: ^Assets) {
+	if comic_lit do the_comic = the_comics[m.lights[1] if dusk >= 0.5 else m.lights[0]]
+	if comic_by_kept && assets != nil do the_comic, _ = comic_kept(assets.limits, menu_kept_light(m, dusk, assets))
+}
+
+// The light the title's palette now was built for: the second's light once
+// it is the palette shown (menu_palette_name: when every pixel has turned,
+// where the title blends; half way, where it cuts), else the first's. A
+// palette that does not hold that light's kept set falls back to the light
+// whose set it shows (kept_light_of): the title's palettes are held to some
+// light's set only.
+menu_kept_light :: proc(m: ^Menu, dusk: f32, assets: ^Assets) -> Light {
+	built := m.lights[0]
+	if name := menu_palette_name(m, dusk, assets); name == m.palettes[1] && name != m.palettes[0] do built = m.lights[1]
+	if assets == nil do return built
+	return kept_light_of(assets.limits, menu_palette(m, dusk, assets), built)
+}
+
 // Draws the title, and over it the world's screen if one is up (the Load
 // screen from the title, title_load).
 draw_menu :: proc(m: ^Menu, w: ^World = nil) {
@@ -190,8 +212,7 @@ draw_menu :: proc(m: ^Menu, w: ^World = nil) {
 	for i in 0 ..< len(m.layers) do draw_layer(menu_layer_now(m, i, dusk), m.time)
 	if m.extra != nil do m.extra(m.time)
 	if the_look == .Comic {
-		// The boxes in the light the picture is in, as a room's are.
-		if comic_lit do the_comic = the_comics[m.lights[1] if dusk >= 0.5 else m.lights[0]]
+		menu_follow_light(m, dusk, w.assets if w != nil else nil)
 		draw_comic_menu(m)
 		if m.about_open do draw_comic_about(m)
 		if w != nil && screen_open(w) != .None do screen_draw(w)
@@ -294,7 +315,7 @@ menu_blend :: proc(m: ^Menu, dusk: f32, assets: ^Assets) {
 	}
 	first, _ := palette_named(assets, m.palettes[0])
 	second, _ := palette_named(assets, m.palettes[1])
-	screen_blend_end(first, second, assets)
+	screen_blend_end(first, second, assets, m.lights[0])
 	rl.BeginTextureMode(target)
 }
 
@@ -325,10 +346,12 @@ menu_palette_words :: proc(m: ^Menu, dusk: f32, assets: ^Assets) -> string {
 	if menu_blends(m, assets) && dusk > 0 && dusk < 1 {
 		// As the pass shows it: the first's kept slots (screen_blend_end).
 		second, _ := palette_named(assets, m.palettes[1])
-		second = palette_with_kept(second, menu_palette(m, dusk, assets), assets)
+		second = palette_with_kept(second, menu_palette(m, dusk, assets), assets, m.lights[0])
 		said = fmt.tprintf("%v, the turned pixels in %v: %v", said, m.palettes[1], palette_text(second, size = assets_slots(assets)))
 		if fault := menu_blend_fault(m, assets); fault != "" do said = fmt.tprintf("%v (REPEAT: %v)", said, fault)
 	}
+	// The light whose kept slots the boxes are drawn in (set_look_kept).
+	if comic_by_kept && assets != nil do said = fmt.tprintf("%v; boxes: %v's slots", said, light_word(menu_kept_light(m, dusk, assets)))
 	return said
 }
 
@@ -343,10 +366,12 @@ menu_blend_fault :: proc(m: ^Menu, assets: ^Assets) -> string {
 	first, has_first := palette_named(assets, m.palettes[0])
 	second, has_second := palette_named(assets, m.palettes[1])
 	if !has_first || !has_second do return ""
-	built := palette_with_kept(second, first, assets)
+	built := palette_with_kept(second, first, assets, m.lights[0])
 	second_lines: []int
 	if np, has := &assets.palettes[m.palettes[1]]; has do second_lines = np.lines[:]
-	if fault := palette_repeat_fault(assets.limits, built, assets_slots(assets), second_lines); fault != "" {
+	named: Maybe(Light) // the roles named by the first's light, once slots move with it
+	if kept_moves(assets.limits) do named = m.lights[0]
+	if fault := palette_repeat_fault(assets.limits, built, assets_slots(assets), second_lines, named); fault != "" {
 		return fmt.tprintf("the title's dusk: %v.palette, with %v.palette's kept slots (the blend): %v", m.palettes[1], m.palettes[0], fault)
 	}
 	return ""

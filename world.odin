@@ -66,9 +66,11 @@ World :: struct {
 	light:           Light,
 	on_light_now:    proc(w: ^World) -> Light,
 	light_tint:      proc(w: ^World, scene: ^Scene, light: Light) -> Palette_Map,
-	// The palette the screen is shown in this frame, and where it came from
-	// (screen_palette.odin). nil: the engine's rule, screen_palette_rule.
-	screen_palette:  proc(w: ^World, say: ^strings.Builder) -> Palette,
+	// The palette the screen is shown in this frame, the light it was built
+	// for (the light whose kept slots the boxes take, kept_light_now), and
+	// where it came from (screen_palette.odin). nil: the engine's rule,
+	// screen_palette_lit; a game's own hands the rest on to it.
+	screen_palette:  proc(w: ^World, say: ^strings.Builder) -> (Palette, Light),
 
 	// Walked into a room, through one of its exits. The game's chance to start
 	// whatever happens when somebody comes in: a talk already under way, a

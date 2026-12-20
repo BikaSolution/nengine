@@ -76,7 +76,7 @@ open :: proc(e: ^Editor, path: string) -> bool {
 			if !lit do light = .Day
 		}
 		ne.palette_set_kept(&e.doc.palette, limits, light)
-		delete(ne.palette_unrepeat(&e.doc.palette, limits, e.slots, {} if lit else ~bit_set[ne.Light]{}))
+		delete(ne.palette_unrepeat(&e.doc.palette, limits, e.slots, light, {} if lit else ~bit_set[ne.Light]{}))
 		if limits.kept_named != {} {
 			e.made = "new palette: a base (day's kept slots; every light's kept colours avoided)"
 			if lit do e.made = LIT_WORDS[light]

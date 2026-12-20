@@ -56,8 +56,17 @@ import rlgl "vendor:raylib/rlgl"
 // (`room hall night: yard_night`), for `!palette`; nothing is written when
 // it is nil, which is every frame of play.
 screen_palette_now :: proc(w: ^World, say: ^strings.Builder = nil) -> Palette {
+	p, _ := screen_palette_built(w, say)
+	return p
+}
+
+// The palette the screen is shown in now and the light it was built for,
+// the light the boxes over it are drawn in: the game's rule's, which says
+// its light (for the screens it hands on, screen_palette_lit's), else the
+// engine's (screen_palette_lit).
+screen_palette_built :: proc(w: ^World, say: ^strings.Builder = nil) -> (Palette, Light) {
 	if w.screen_palette != nil do return w.screen_palette(w, say)
-	return screen_palette_rule(w, say)
+	return screen_palette_lit(w, say)
 }
 
 // The `palette` lines a room has for a light, in file order, and the light
@@ -100,36 +109,50 @@ room_palette :: proc(w: ^World, sc: ^Scene, l: Light) -> (p: Palette, name: stri
 	return
 }
 
-// The engine's rule (see the top of this file). A game's own rule handles
-// its case and returns this for the rest:
+// The engine's rule (see the top of this file), the palette only. A game's
+// own rule handles its case, says the light its palette was built for, and
+// hands the rest on to screen_palette_lit, which says theirs:
 //
-//     w.screen_palette = proc(w: ^ne.World, say: ^strings.Builder) -> ne.Palette {
-//         if in_the_cellar(w) do return cellar_palette(w, say)
-//         return ne.screen_palette_rule(w, say)
+//     w.screen_palette = proc(w: ^ne.World, say: ^strings.Builder) -> (ne.Palette, ne.Light) {
+//         if in_the_cellar(w) do return cellar_palette(w, say), .Night
+//         return ne.screen_palette_lit(w, say)
 //     }
 screen_palette_rule :: proc(w: ^World, say: ^strings.Builder = nil) -> Palette {
-	if len(w.scenes) == 0 do return named_screen(w, "", say, "no room")
+	p, _ := screen_palette_lit(w, say)
+	return p
+}
+
+// The engine's rule, and the light the palette it chose was built for: the
+// light whose kept slots the boxes over it are drawn in (kept_light_now).
+// A host's own palette once the handover is done: the clock's light
+// (host_palette was given it); her room, during the handover too: the light
+// it is drawn in (latched outdoors); a peep's: the light its palette was
+// given; a palette named for a light (`<name>.night`): that light; any other
+// named one, and the default under a close-up, a card or a cut shot: the
+// room's light, as named_screen sets the default's kept slots.
+screen_palette_lit :: proc(w: ^World, say: ^strings.Builder = nil) -> (Palette, Light) {
+	if len(w.scenes) == 0 do return named_screen(w, "", say, "no room"), w.light
 
 	if w.overlay.draw != nil && w.overlay.palette != "" {
-		return named_screen(w, w.overlay.palette, say, "overlay")
+		return named_screen(w, w.overlay.palette, say, "overlay"), named_light(w, w.overlay.palette)
 	}
 
 	if riding(w) {
 		// An announcement over the host's view (`in_ride`) that names one.
-		if p, ok := announcement_screen(w, say); ok do return p
+		if p, l, ok := announcement_screen(w, say); ok do return p, l
 		// A host that sees in a palette of its own: hers until the handover
 		// is done (the host's view comes in through its own, by the mask),
 		// then the host's.
 		h := ride_host(w) if w.ride.host >= 0 && w.ride.host < len(w.hosts) else nil
 		if p, name, has := host_palette(w.assets, h, ride_seen_glance(w), light_now(w)); has {
-			if ride_handover(w) < 1 do return room_screen(w, current_scene(w), w.light, say, fmt.tprintf("ride: host %v blending in; room", h.name) if say != nil else "")
+			if ride_handover(w) < 1 do return room_screen(w, current_scene(w), w.light, say, fmt.tprintf("ride: host %v blending in; room", h.name) if say != nil else ""), w.light
 			if say != nil {
 				fmt.sbprint(say, "ride: host ", h.name, sep = "")
 				say_name(w, say, name, true)
 				// The file's own pair, or the hour's set in (host_palette).
 				if file, _ := palette_named(w.assets, name); file != p do fmt.sbprintf(say, " (%v's kept slots)", light_word(light_now(w)))
 			}
-			return p
+			return p, light_now(w)
 		}
 		// Her own room until the host's view first shows: the slots that
 		// move then are the few her greyed view still holds.
@@ -137,7 +160,7 @@ screen_palette_rule :: proc(w: ^World, say: ^strings.Builder = nil) -> Palette {
 		if ride_shown(ride_handover(w)) > 0 && w.ride.cam_room >= 0 && w.ride.cam_room < len(w.scenes) {
 			sc, l = &w.scenes[w.ride.cam_room], light_now(w)
 		}
-		return room_screen(w, sc, l, say, "ride: room")
+		return room_screen(w, sc, l, say, "ride: room"), l
 	}
 
 	if peeping(w) {
@@ -146,38 +169,49 @@ screen_palette_rule :: proc(w: ^World, say: ^strings.Builder = nil) -> Palette {
 			o := find_object(here, w.peeping.object)
 			// The light the far side is shown in (its room's own), or hers.
 			pl := v.light if v.far_room >= 0 else room_light(w, here)
-			if o != nil && o.peep.palette != "" do return lit_screen(w, o.peep.palette, pl, true, say, "peep ", w.peeping.object)
+			if o != nil && o.peep.palette != "" do return lit_screen(w, o.peep.palette, pl, true, say, "peep ", w.peeping.object), pl
 			if v.far_shot.texture.id != 0 && v.far_shot.own_palette != "" {
-				return lit_screen(w, v.far_shot.own_palette, pl, false, say, "peep ", w.peeping.object, ": far shot")
+				return lit_screen(w, v.far_shot.own_palette, pl, false, say, "peep ", w.peeping.object, ": far shot"), pl
 			}
 			if v.far_room >= 0 {
 				far := &w.scenes[v.far_room]
 				if _, name, _, _ := room_palette(w, far, v.light); name != "" {
-					return room_screen(w, far, v.light, say, fmt.tprintf("peep %v: far room", w.peeping.object) if say != nil else "")
+					return room_screen(w, far, v.light, say, fmt.tprintf("peep %v: far room", w.peeping.object) if say != nil else ""), v.light
 				}
 			}
-			return room_screen(w, here, room_light(w, here), say, fmt.tprintf("peep %v: her room", w.peeping.object) if say != nil else "")
+			return room_screen(w, here, room_light(w, here), say, fmt.tprintf("peep %v: her room", w.peeping.object) if say != nil else ""), room_light(w, here)
 		}
 	}
 
-	if _, _, ok := conversation_card(w); ok do return named_screen(w, "", say, "card")
+	if _, _, ok := conversation_card(w); ok do return named_screen(w, "", say, "card"), named_light(w, "")
 
-	if shot, _, ok := conversation_shot(w); ok do return named_screen(w, shot.own_palette, say, "close-up")
+	if shot, _, ok := conversation_shot(w); ok do return named_screen(w, shot.own_palette, say, "close-up"), named_light(w, shot.own_palette)
 
 	if cutting(w) {
 		name := w.cut.cut.name if w.cut.cut != nil else "?"
 		if w.cut.cut != nil && w.cut.cut.palette != "" {
-			return named_screen(w, w.cut.cut.palette, say, "cut ", name)
+			return named_screen(w, w.cut.cut.palette, say, "cut ", name), named_light(w, w.cut.cut.palette)
 		}
 		if shot, _, ok := cut_shot_sprite(&w.cut, w); ok {
-			return named_screen(w, shot.own_palette, say, "cut ", name, ": shot ", w.cut.shot)
+			return named_screen(w, shot.own_palette, say, "cut ", name, ": shot ", w.cut.shot), named_light(w, shot.own_palette)
 		}
 	}
 
-	if p, ok := announcement_screen(w, say); ok do return p
+	if p, l, ok := announcement_screen(w, say); ok do return p, l
 
 	sc := current_scene(w)
-	return room_screen(w, sc, room_light(w, sc), say, "room")
+	return room_screen(w, sc, room_light(w, sc), say, "room"), room_light(w, sc)
+}
+
+// The light a named palette was built for: the one its name says
+// (`<name>.night`), else the room's light (a named palette with no light in
+// its name is every light's, and the default under a close-up is given the
+// room's light's kept slots: named_screen).
+@(private = "file")
+named_light :: proc(w: ^World, name: string) -> Light {
+	for l in Light do if l != .Day && strings.has_suffix(name, LIGHT_SUFFIX[l]) do return l
+	if len(w.scenes) == 0 do return w.light
+	return room_light(w, current_scene(w))
 }
 
 // What `!palette` calls the default: its name, or "built in".
@@ -257,16 +291,17 @@ room_screen :: proc(w: ^World, sc: ^Scene, l: Light, say: ^strings.Builder, what
 	return p
 }
 
-// An announcement up that names a palette, or whose close-up does.
+// An announcement up that names a palette, or whose close-up does, and the
+// light it was built for (named_light).
 @(private = "file")
-announcement_screen :: proc(w: ^World, say: ^strings.Builder) -> (Palette, bool) {
+announcement_screen :: proc(w: ^World, say: ^strings.Builder) -> (Palette, Light, bool) {
 	a := w.announcing
-	if a == nil do return {}, false
-	if a.palette != "" do return named_screen(w, a.palette, say, "announcement ", a.name), true
+	if a == nil do return {}, w.light, false
+	if a.palette != "" do return named_screen(w, a.palette, say, "announcement ", a.name), named_light(w, a.palette), true
 	if a.shot != nil && a.shot.own_palette != "" {
-		return named_screen(w, a.shot.own_palette, say, "announcement ", a.name, ": close-up"), true
+		return named_screen(w, a.shot.own_palette, say, "announcement ", a.name, ": close-up"), named_light(w, a.shot.own_palette), true
 	}
-	return {}, false
+	return {}, w.light, false
 }
 
 // Every palette the world's files name is one the assets loaded, every
@@ -436,12 +471,14 @@ kept_light_fault :: proc(w: ^World, a: ^Assets) -> string {
 // every light it can be built for:
 // - the default, given the hour's kept colours under a close-up, a card or a
 //   cut shot that names none (named_screen): all four lights;
-// - a host's and a glance's palette: each file any light finds, as a base,
-//   with all four lights' kept colours (palette_base_fault). A ride's
-//   handover shows the file for the clock's light with her room's kept slots
-//   (palette_with_kept), and outdoors the room may still be drawn in any
-//   earlier light: the light outside is latched (light.odin) and can fall
-//   behind the clock by more than one light in one room;
+// - a host's and a glance's palette: each file a light finds, with that
+//   light's kept colours, and as a ride's handover builds it with her room
+//   in any other light (palette_handover_fault: the file's light's set, then
+//   the room's light's over it, palette_with_kept). Outdoors the room may be
+//   in any earlier light: the light outside is latched (light.odin) and can
+//   fall behind the clock by more than one light in one room. With kept
+//   slots that do not move, the room's set covers the file's, and this is
+//   the file held as a base (palette_base_fault);
 // - a peep's palette, given the far room's kept colours (lit_screen): each
 //   light, as the file that light finds;
 // - a peep's painted far half's own palette, given the far room's: all four.
@@ -471,16 +508,19 @@ built_repeat_fault :: proc(w: ^World, a: ^Assets) -> string {
 		}
 		return ""
 	}
-	// A host's or a glance's: every file a light finds, as a base. Its own
-	// light's kept colours first, then any other's: the room outside may
-	// still be in it (the light there is latched).
+	// A host's or a glance's: every file a light finds, with its own light's
+	// kept colours, then as each handover builds it: the room outside may
+	// still be in any other light (the light there is latched).
 	host_lit :: proc(a: ^Assets, who, base: string, size: int, lines_of: proc(a: ^Assets, name: string) -> []int) -> string {
 		for l in Light {
 			p, name, found := palette_lit(a, base, l)
 			if !found do continue
 			if fault := built(a, p, name, l, size, lines_of); fault != "" do return fmt.tprintf("%v%v: %v", who, light_at(l), fault)
-			if fault, at := palette_base_fault(a.limits, p, size, lines_of(a, name), fmt.tprintf("%v.palette", name)); fault != "" {
-				return fmt.tprintf("%v%v, in the handover with the room outside still%v (the light outside is latched): %v", who, light_at(l), light_at(at), fault)
+			for at in Light {
+				if at == l do continue
+				if fault := palette_handover_fault(a.limits, p, size, lines_of(a, name), fmt.tprintf("%v.palette", name), l, at); fault != "" {
+					return fmt.tprintf("%v%v, in the handover with the room outside still%v (the light outside is latched): %v", who, light_at(l), light_at(at), fault)
+				}
 			}
 		}
 		return ""
@@ -638,7 +678,7 @@ pass_use :: proc(p: Palette, two := false) {
 //
 //     screen_blend_begin()              // the mask, cleared: nothing is the second's
 //     draw(...)                         // the second view's pixels, in a colour whose red is over half
-//     screen_blend_end(first, second, w.assets)
+//     screen_blend_end(first, second, w.assets, light)
 //
 // A pixel is marked when its red is over half (blend_marked). A slot's key
 // is not enough: black's, blue's and green's have little red. Draw a view
@@ -697,17 +737,24 @@ screen_blend_begin :: proc() {
 }
 
 // Ends the mask, and puts the second palette up for the next pass: `second`
-// with `first`'s kept slots.
-screen_blend_end :: proc(first, second: Palette, a: ^Assets) {
+// with `first`'s kept slots, those of `light` (the light `first` was built
+// for, which the boxes over it are drawn for: kept_light_of). The one place
+// the blend's second takes them.
+screen_blend_end :: proc(first, second: Palette, a: ^Assets, light: Light) {
 	rl.EndTextureMode()
-	screen_blend = {on = true, second = palette_with_kept(second, first, a)}
+	screen_blend = {on = true, second = palette_with_kept(second, first, a, light)}
 }
 
-// `p` with the kept slots (limits.odin) of `from`.
-palette_with_kept :: proc(p, from: Palette, a: ^Assets) -> (out: Palette) {
+// `p` with the kept slots (limits.odin) of `from`: the slots kept in the
+// light whose set `from` shows (kept_light_of, `light` first). The boxes are
+// drawn in those slots, so over either palette they show one colour. Where
+// a slot kept in that light is `p`'s own in its light (a game whose kept
+// slots move), `p`'s colour there gives way for the blend.
+palette_with_kept :: proc(p, from: Palette, a: ^Assets, light: Light) -> (out: Palette) {
 	out = p
 	if a == nil do return
-	for k, role in a.limits.kept do if role in a.limits.kept_named do out[k.slot] = from[k.slot]
+	l := kept_light_of(a.limits, from, light)
+	for k, role in a.limits.kept do if role in a.limits.kept_named do out[k.slot[l]] = from[k.slot[l]]
 	return
 }
 
@@ -854,13 +901,14 @@ palette_force: struct {
 	palette: Palette,
 	name:    [64]u8, // what it was forced to, for `!palette`
 	name_n:  int,
-	old:     proc(w: ^World, say: ^strings.Builder) -> Palette,
+	old:     proc(w: ^World, say: ^strings.Builder) -> (Palette, Light),
 }
 
+// A forced palette is taken as built for the light she sees.
 @(private = "file")
-forced_screen :: proc(w: ^World, say: ^strings.Builder) -> Palette {
+forced_screen :: proc(w: ^World, say: ^strings.Builder) -> (Palette, Light) {
 	if say != nil do fmt.sbprintf(say, "forced %v", string(palette_force.name[:palette_force.name_n]))
-	return palette_force.palette
+	return palette_force.palette, w.light
 }
 
 // The palette a picture the harness writes of room `sc` goes through (a
@@ -1088,7 +1136,10 @@ PALETTE_BANG_USAGE :: "!palette [audit [screen] | pass | force <name|rotate|off>
 palette_report :: proc(w: ^World, say: string, p, shown, second: Palette, mask: rl.Image, on_window, redrawn: string, size: int) -> string {
 	limits := w.assets.limits if w.assets != nil else Limits{}
 	repeats := screen_repeats(limits, p, shown, second, mask.data != nil, size)
-	return fmt.tprintf("%v: %v\n    shown: %v\n    window: %v\n    repeats: %v\n    redrawn: %v", say, palette_text(p, size = size), palette_text(shown, size = size), on_window, repeats, redrawn)
+	// The light whose kept slots the boxes are drawn in, where the comic is
+	// in the kept slots (set_look_kept).
+	boxes := fmt.tprintf("\n    boxes: %v's slots", light_word(kept_light_now(w))) if comic_by_kept else ""
+	return fmt.tprintf("%v: %v\n    shown: %v\n    window: %v\n    repeats: %v%v\n    redrawn: %v", say, palette_text(p, size = size), palette_text(shown, size = size), on_window, repeats, boxes, redrawn)
 }
 
 palette_bang :: proc(w: ^World, arg: string) -> string {
@@ -1193,7 +1244,7 @@ palette_pass_bang :: proc(w: ^World) -> string {
 	{
 		screen_blend_begin()
 		grid_dither(rl.RED)
-		screen_blend_end(p, palette_rotated(size), nil)
+		screen_blend_end(p, palette_rotated(size), nil, .Day)
 		second := screen_blend.second
 		got := pass_read(p, true)
 		screen_blend.on = false
