@@ -26,10 +26,30 @@ kept_limits :: proc(t: ^testing.T) -> Limits {
 	return l
 }
 
-// The card's own with the kept colours of light `l`.
+// The card's own with the kept colours of light `l`. No colour twice (20
+// Dec 2026): a slot that is not kept and shows any light's kept colour
+// (blue, night's rule; red, sunset's) takes the first colour nobody uses, so
+// the palette is unique whichever light's kept colours are set into it.
 @(private = "file")
 kept_palette :: proc(lim: Limits, l: Light) -> (p: Palette) {
 	p = PALETTE_DEFAULT
+	taken: [64]bool
+	is_kept: [PALETTE_SLOTS_MAX]bool
+	for k, role in lim.kept {
+		if role not_in lim.kept_named do continue
+		is_kept[k.slot] = true
+		for li in Light do taken[k.ega[li]] = true
+	}
+	used: [64]bool
+	for i in 0 ..< PALETTE_SLOTS do used[p[i]] = true
+	for i in 0 ..< PALETTE_SLOTS {
+		if is_kept[i] || !taken[p[i]] do continue
+		for e in 0 ..< 64 {
+			if taken[e] || used[e] do continue
+			p[i], used[e] = u8(e), true
+			break
+		}
+	}
 	palette_set_kept(&p, lim, l)
 	return
 }

@@ -585,10 +585,12 @@ the_games_limits_size_every_command :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(text, "slot 31 23\n"), text) // the card's 32nd: CARD_ORDER[31]
 	lines, ok = check_file(at(g, "assets/palettes/wide.palette"), &names)
 	testing.expect(t, ok, strings.join(lines[:], "\n", context.temp_allocator))
-	// A sixteen-slot palette carried over: its sixteen kept, 16-31 the card's own.
+	// A sixteen-slot palette carried over: its sixteen kept, 16-31 the card's
+	// own, each colour not shown already (dusk's slot 1 is EGA 8, the card's
+	// slot 17: no colour twice, so 17 takes the next, 9, and 31 takes 24).
 	testing.expect(t, palette_new({at(g, "assets/palettes/dusk32.palette"), at(g, "assets/palettes/dusk.palette")}))
 	text, _ = ne.read_data_file(at(g, "assets/palettes/dusk32.palette"))
-	testing.expect(t, strings.contains(text, "palette dusk32\n") && strings.contains(text, "slot 1 8\n") && strings.contains(text, "slot 16 6\n") && strings.contains(text, "slot 31 23\n"), text)
+	testing.expect(t, strings.contains(text, "palette dusk32\n") && strings.contains(text, "slot 1 8\n") && strings.contains(text, "slot 16 6\n") && strings.contains(text, "slot 17 9\n") && strings.contains(text, "slot 31 24\n"), text)
 	lines, ok = check_file(at(g, "assets/palettes/dusk32.palette"), &names)
 	testing.expect(t, ok, strings.join(lines[:], "\n", context.temp_allocator))
 	// A new character has every one of the game's slots in every pose.
@@ -692,7 +694,7 @@ the_kept_slots_are_checked_and_seeded :: proc(t: ^testing.T) {
 	names := make(map[string][]string, allocator = context.temp_allocator)
 	lines, ok := check_file(at(g, "assets/game.limits"), &names)
 	testing.expect(t, ok)
-	if ok do testing.expect(t, strings.has_suffix(lines[0], ", 3 kept slot(s)"), lines[0])
+	if ok do testing.expect(t, strings.has_suffix(lines[0], ", 3 kept slot(s); a base palette shows EGA 0 1 4 20 55 only in the kept slots"), lines[0])
 	clear(&names)
 	lines, ok = check_file(at(g, "assets/palettes/dusk.palette"), &names)
 	testing.expect(t, !ok)
@@ -777,4 +779,102 @@ a_picture_in_a_kept_slot_is_held_by_the_lights_it_shows_in :: proc(t: ^testing.T
 	write(g, "assets/game.limits", "pixel_limit 4\npalette_limit 6\n")
 	lines, ok = kept_check_file(at(g, "assets/sprites/sign.sprite"))
 	testing.expect(t, ok && strings.has_suffix(lines[0], "ok, its game keeps no slots"), lines[0])
+}
+
+// No colour twice (20 Dec 2026): `palette check` refuses a palette
+// that shows a colour in two slots, in the load's words; `palette new
+// --light night` gives the slot that shows night's rule its own colour.
+@(test)
+a_palette_with_a_colour_twice_is_refused_and_new_gives_each_its_own :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	names := make(map[string][]string, allocator = context.temp_allocator)
+	text, _ := ne.read_data_file(at(g, "assets/palettes/default.palette"))
+	twice, _ := strings.replace(text, "palette default", "palette twice", 1, context.temp_allocator)
+	twice, _ = strings.replace(twice, "slot 9 57\n", "slot 9 1\n", 1, context.temp_allocator)
+	write(g, "assets/palettes/twice.palette", twice)
+	lines, ok := check_file(at(g, "assets/palettes/twice.palette"), &names)
+	testing.expect(t, !ok)
+	all := strings.join(lines[:], "\n", context.temp_allocator)
+	testing.expect(t, strings.contains(all, "twice.palette: line ") && strings.contains(all, ": slot 9 is EGA 1, as slot 1 is (line ") && strings.has_suffix(all, "): a palette shows each colour once"), all)
+
+	// Seeded with night's kept colours: the rule (slot 6) is EGA 1, so slot
+	// 1 (blue) is given the nearest colour nobody shows.
+	write(g, "assets/game.limits", "# nengine limits\npixel_limit 4\npalette_limit 6\nkept rule 6 day 20 sunset 4 night 1 sunrise 20\n")
+	testing.expect(t, palette_new({"--light", "night", at(g, "assets/palettes/owl.night.palette")}))
+	made, _ := ne.read_data_file(at(g, "assets/palettes/owl.night.palette"))
+	np, problem, parsed := ne.parse_palette_file(made, "owl.night", ne.PALETTE_SLOTS)
+	testing.expect(t, parsed, problem)
+	defer ne.named_palette_destroy(&np)
+	testing.expect_value(t, np.palette[6], 1)
+	testing.expect(t, np.palette[1] != 1, made)
+	seen: [64]bool
+	for i in 0 ..< 16 {
+		testing.expect(t, !seen[np.palette[i]], made)
+		seen[np.palette[i]] = true
+	}
+	testing.expect_value(t, np.palette[4], 4) // sunset's rule: not night's palette's business
+
+	// No --light: a base, which every light's kept slots may be set into, so
+	// slot 1 (night's rule) and slot 4 (sunset's) both take their own.
+	testing.expect(t, palette_new({at(g, "assets/palettes/eyes.palette")}))
+	base_text, _ := ne.read_data_file(at(g, "assets/palettes/eyes.palette"))
+	base, why, base_ok := ne.parse_palette_file(base_text, "eyes", ne.PALETTE_SLOTS)
+	testing.expect(t, base_ok, why)
+	defer ne.named_palette_destroy(&base)
+	testing.expect_value(t, base.palette[6], 20)
+	testing.expect(t, base.palette[1] != 1 && base.palette[4] != 4, base_text)
+	for li in ne.Light {
+		lit := base.palette
+		limits, _ := game_limits_or_fault(at(g, "assets/palettes/eyes.palette"))
+		ne.palette_set_kept(&lit, limits, li)
+		testing.expect_value(t, ne.palette_repeat_fault(limits, lit, 16, light = li), "")
+	}
+}
+
+// The game's default is a base (fix round 1): `palette check` holds it, and
+// any file given `--base`, to every light's kept set, in the game's words;
+// a game.limits says what a base may show only in the kept slots.
+@(test)
+the_default_and_a_base_are_checked_in_every_light :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	names := make(map[string][]string, allocator = context.temp_allocator)
+	write(g, "assets/game.limits", "# nengine limits\npixel_limit 4\npalette_limit 6\nkept rule 6 day 20 sunset 4 night 1 sunrise 20\n")
+	text, _ := ne.read_data_file(at(g, "assets/palettes/default.palette"))
+	lines, ok := check_file(at(g, "assets/palettes/default.palette"), &names)
+	testing.expect(t, !ok)
+	all := strings.join(lines[:], "\n", context.temp_allocator)
+	testing.expect(t, strings.contains(all, "default.palette: the default under a close-up, a card or a cut shot at sunset: default.palette, with sunset's kept slots set in: line "), all)
+	testing.expect(t, strings.contains(all, ": slot 4 is EGA 4, which game.limits keeps in slot 6 for the boxes' rule at sunset (its line 4): a palette shows each colour once"), all)
+	// The same numbers under another name pass alone, and are refused as a base.
+	other, _ := strings.replace(text, "palette default", "palette other", 1, context.temp_allocator)
+	write(g, "assets/palettes/other.palette", other)
+	lines, ok = check_file(at(g, "assets/palettes/other.palette"), &names)
+	testing.expect(t, ok, strings.join(lines[:], "\n", context.temp_allocator))
+	lines, ok = check_file(at(g, "assets/palettes/other.palette"), &names, base = true)
+	testing.expect(t, !ok)
+	all = strings.join(lines[:], "\n", context.temp_allocator)
+	testing.expect(t, strings.contains(all, "other.palette: as a base at sunset: other.palette, with sunset's kept slots set in: "), all)
+	lines, ok = check_file(at(g, "assets/game.limits"), &names)
+	all = strings.join(lines[:], "\n", context.temp_allocator)
+	testing.expect(t, strings.contains(all, "; a base palette shows EGA 1 4 20 only in the kept slots"), all)
+}
+
+// palette new's line for a slot it moved says the colours as near and the
+// other way out: the kept colour may be the one to change.
+@(test)
+a_move_says_the_other_way_out :: proc(t: ^testing.T) {
+	lim, problem, ok := ne.parse_limits_file("pixel_limit 4\npalette_limit 6\nkept rule 6 day 20 sunset 4 night 1 sunrise 20\n")
+	testing.expect(t, ok, problem)
+	p := ne.PALETTE_DEFAULT
+	ne.palette_set_kept(&p, lim, .Night)
+	moves := ne.palette_unrepeat(&p, lim, 16)
+	defer delete(moves)
+	testing.expect_value(t, len(moves), 1)
+	if len(moves) != 1 do return
+	testing.expect_value(t, moves[0], [2]int{1, 1})
+	words := move_words("night.palette", lim, p, 16, {.Night}, moves[0])
+	testing.expect(t, strings.has_prefix(words, "night.palette: slot 1 was EGA 1, a colour the boxes' rule keeps at night: now EGA "), words)
+	testing.expect(t, strings.has_suffix(words, " (no colour twice; or the kept colour is the one to change)"), words)
 }

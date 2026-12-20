@@ -846,6 +846,12 @@ assets_load_palette :: proc(a: ^Assets, path: string) -> bool {
 			return false
 		}
 	}
+	// No colour twice (20 Dec 2026; limits.odin, palette_repeat_fault).
+	if fault := palette_repeat_fault(a.limits, p.palette, p.size, p.lines[:]); fault != "" {
+		note(a, fmt.tprintf("%v: %v", path, fault))
+		named_palette_destroy(&p)
+		return false
+	}
 	if a.palettes == nil do a.palettes = make(map[string]Named_Palette)
 	if old, has := a.palettes[name]; has {
 		note(a, fmt.tprintf("%v: a palette called %v is loaded already, from %v", path, name, old.path))
@@ -874,7 +880,7 @@ palette_named :: proc(a: ^Assets, name: string) -> (Palette, bool) {
 // Every fallback in the engine comes through here.
 palette_default :: proc(a: ^Assets) -> (p: Palette, name: string) {
 	if a != nil {
-		want := a.limits.default_palette if a.limits.default_palette != "" else "default"
+		want := limits_default_name(a.limits)
 		if np, has := a.palettes[want]; has do return np.palette, want
 	}
 	return palette_card(assets_slots(a)), ""

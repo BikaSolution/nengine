@@ -7,11 +7,11 @@ import "core:testing"
 import rl "vendor:raylib"
 
 // A night palette that changes two slots: blue (1) to EGA 8 and light grey
-// (7) to EGA 56.
+// (7) to EGA 24, each a colour no other slot shows (no colour twice).
 @(private = "file")
 night_test :: proc() -> Palette {
 	p := PALETTE_DEFAULT
-	p[1], p[7] = 8, 56
+	p[1], p[7] = 8, 24
 	return p
 }
 
@@ -25,7 +25,7 @@ slot 3 3
 slot 4 4
 slot 5 5
 slot 6 20 brown
-slot 7 56
+slot 7 24
 slot 8 56
 slot 9 57
 slot 10 58
@@ -81,7 +81,7 @@ a_palette_changes_its_slots_and_nothing_else :: proc(t: ^testing.T) {
 	testing.expect_value(t, palette_map_colour(night_test(), BEGA[1]), ega_colour(8))
 	half := BEGA[7]
 	half.a = 128
-	want := ega_colour(56)
+	want := ega_colour(24)
 	want.a = 128
 	testing.expect_value(t, palette_map_colour(night_test(), half), want) // alpha kept
 	testing.expect_value(t, palette_map_colour(night_test(), BEGA[6]), BEGA[6])
@@ -111,7 +111,7 @@ the_cpu_twin_maps_a_picture :: proc(t: ^testing.T) {
 	palette_apply(&img, night_test())
 	px = ([^]rl.Color)(img.data)
 	testing.expect_value(t, px[0], ega_colour(8))
-	testing.expect_value(t, px[1], ega_colour(56))
+	testing.expect_value(t, px[1], ega_colour(24))
 	testing.expect_value(t, px[2], rl.Color{10, 9, 12, 255})
 	testing.expect_value(t, px[3], BEGA[15])
 }
@@ -133,7 +133,7 @@ a_palette_file_is_read_and_written :: proc(t: ^testing.T) {
 	defer named_palette_destroy(&again)
 	testing.expect_value(t, again.palette, night_test())
 	testing.expect_value(t, palette_file_text(again), text)
-	testing.expect_value(t, palette_text(night_test()), "0 8 2 3 4 5 20 56 56 57 58 59 60 61 62 63")
+	testing.expect_value(t, palette_text(night_test()), "0 8 2 3 4 5 20 24 56 57 58 59 60 61 62 63")
 
 	// A tool's save keeps the comments, where they were.
 	testing.expect(t, strings.has_prefix(text, "# nengine palette\npalette yard_night\n"), text)
@@ -538,17 +538,17 @@ the_game_names_its_default :: proc(t: ^testing.T) {
 	testing.expect_value(t, name, "")
 
 	// A `default.palette` with a slot moved is what an unnamed room shows.
-	add_palette(&a, "default", moved(2, 63))
-	testing.expect_value(t, screen_palette_now(&w), moved(2, 63))
+	add_palette(&a, "default", moved(2, 27))
+	testing.expect_value(t, screen_palette_now(&w), moved(2, 27))
 	testing.expect_value(t, said(&w), "room shed day (default: default)")
 	unknown, found := palette_named(&a, "nowhere")
-	testing.expect_value(t, unknown, moved(2, 63))
+	testing.expect_value(t, unknown, moved(2, 27))
 	testing.expect(t, !found)
 
 	// The game may name another, and a name with no file fails the load.
-	add_palette(&a, "house", moved(9, 1))
+	add_palette(&a, "house", moved(9, 33))
 	a.limits.default_palette = "house"
-	testing.expect_value(t, screen_palette_now(&w), moved(9, 1))
+	testing.expect_value(t, screen_palette_now(&w), moved(9, 33))
 	testing.expect_value(t, said(&w), "room shed day (default: house)")
 	_, fine := palette_names_check(&w, &a)
 	testing.expect(t, fine)
@@ -604,8 +604,8 @@ a_peep_takes_its_palette_in_order :: proc(t: ^testing.T) {
 	want[6] = 1
 	testing.expect_value(t, screen_palette_now(&w), want)
 	testing.expect_value(t, said(&w), "peep gap: yard_night (night's kept slots)")
-	own := moved(9, 1)
-	own[6] = 1
+	own := moved(9, 33)
+	own[6], own[1] = 1, 9 // night's rule in slot 6, and blue's slot a colour of its own
 	add_palette(&a, "yard_night.night", own)
 	testing.expect_value(t, screen_palette_now(&w), own)
 	testing.expect_value(t, said(&w), "peep gap: yard_night.night")
@@ -666,11 +666,11 @@ the_rules_screens_take_their_named_palettes :: proc(t: ^testing.T) {
 
 	// A game that keeps slots: a close-up or a card with no palette of its
 	// own shows the default with the hour's kept colours (review B2).
-	lim, problem2, ok := parse_limits_file("pixel_limit 4\npalette_limit 6\nkept rule 6 day 20 sunset 4 night 1 sunrise 20\n")
+	lim, problem2, ok := parse_limits_file("pixel_limit 4\npalette_limit 6\nkept rule 6 day 20 sunset 36 night 25 sunrise 20\n")
 	testing.expect(t, ok, problem2)
 	a.limits = lim
 	want := PALETTE_DEFAULT
-	want[6] = 1
+	want[6] = 25 // a colour the default shows nowhere else: no colour twice
 	testing.expect_value(t, screen_palette_now(&w), want)
 	testing.expect_value(t, said(&w), "card (default: built in) (night's kept slots)")
 	bare := Sprite{texture = {id = 1}}

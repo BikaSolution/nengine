@@ -300,6 +300,10 @@ run_game :: proc(w: ^World, f: ^Front, l: Launch) {
 			os.exit(1)
 		}
 	}
+	if fault := menu_blend_fault(&f.menu, w.assets); fault != "" {
+		fmt.eprintfln("palette: %v", fault)
+		os.exit(1)
+	}
 	if title_harness.on && f.phase == .Menu {
 		fmt.printfln("  [%v; palette %v]", title_report(&f.menu), menu_palette_words(&f.menu, menu_dusk(&f.menu), w.assets))
 	}

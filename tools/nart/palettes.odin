@@ -59,12 +59,13 @@ palette_new :: proc(args_in: []string) -> bool {
 	// `--light <light>`: the kept slots of that light (limits.odin, `kept`).
 	args := make([dynamic]string, context.temp_allocator)
 	light := ne.Light.Day
+	lit := false // --light given: else the palette is a base, which any light's kept slots may be set into
 	for i := 0; i < len(args_in); i += 1 {
 		if args_in[i] == "--light" {
 			if i + 1 >= len(args_in) do return ui.fail("palette new: --light needs day, sunset, night or sunrise")
 			l, ok := ne.light_from_word(args_in[i + 1])
 			if !ok do return ui.fail("palette new: --light %v: not a light (day, sunset, night, sunrise)", args_in[i + 1])
-			light = l
+			light, lit = l, true
 			i += 1
 			continue
 		}
@@ -93,8 +94,19 @@ palette_new :: proc(args_in: []string) -> bool {
 				small, _, small_ok := ne.parse_palette_file(text, ui.base_name(args[1]), own)
 				if small_ok {
 					from, ok, carried = small, true, own
-					card := ne.palette_card(slots)
-					for i in own ..< slots do from.palette[i] = card[i]
+					// The card's own in its order, each colour not shown already
+					// (no colour twice: the sixteen may have moved one there).
+					shown: [64]bool
+					for i in 0 ..< own do shown[from.palette[i] & 63] = true
+					// From the card's slot `own` on, then round from its start.
+					next := 0
+					for i in own ..< slots {
+						for next < len(ne.CARD_ORDER) && shown[ne.CARD_ORDER[(own + next) % len(ne.CARD_ORDER)]] do next += 1
+						if next >= len(ne.CARD_ORDER) do break
+						c := ne.CARD_ORDER[(own + next) % len(ne.CARD_ORDER)]
+						from.palette[i] = c
+						shown[c] = true
+					}
 					from.size = slots
 				}
 			}
@@ -124,10 +136,85 @@ palette_new :: proc(args_in: []string) -> bool {
 			if before[k.slot] != np.palette[k.slot] do fmt.sbprintf(&b, " (was %v)", before[k.slot])
 		}
 		fmt.printfln("%v: kept slots, %v:%v", path, ne.light_word(light), strings.to_string(b))
+		// A kept colour another slot shows already (night's rule on the
+		// card's blue): that slot takes the unused colour nearest it, said.
+		// Without --light every light's kept colours: a base palette (a
+		// host's, a peep's, the default) has each light's set in.
+		also := bit_set[ne.Light]{} if lit else ~bit_set[ne.Light]{}
+		// The move is a choice the tool made: the colours as near as the one
+		// it took are said, and so is the other way out (a kept colour that
+		// is a person's or a clue's is the one to change, in game.limits).
+		moves := ne.palette_unrepeat(&np.palette, limits, np.size, also)
+		for c in moves do fmt.println(move_words(path, limits, np.palette, np.size, also + {light}, c))
+	}
+	// No colour twice (20 Dec 2026): a copy that repeats one is refused,
+	// in the load's words, with the lines of the file it copies.
+	from_lines := np.lines[:] if len(args) > 1 else nil
+	if repeat := ne.palette_repeat_fault(limits, np.palette, np.size, from_lines, light if limits.kept_named != {} else nil); repeat != "" {
+		return ui.fail("palette new: %v: %v", args[1] if len(args) > 1 else path, repeat)
 	}
 	if !ne.write_data_file(path, ne.palette_file_text(np)) do return ui.fail("palette new: could not write %v", path)
 	fmt.printfln("%v: palette %v, %v slots: %v", path, name, np.size, ne.palette_text(np.palette, size = np.size))
 	return true
+}
+
+// palette new's line for one slot palette_unrepeat moved (`c`: the slot and
+// the colour it was), with the colours as near and the other way out
+// (temp memory).
+@(private)
+move_words :: proc(path: string, l: ne.Limits, p: ne.Palette, size: int, lights: bit_set[ne.Light], c: [2]int) -> string {
+	return fmt.tprintf("%v: slot %v was EGA %v, a colour %v: now EGA %v%v (no colour twice; or the kept colour is the one to change)",
+		path, c[0], c[1], kept_colour_words(l, u8(c[1]), lights), p[c[0]], as_near(l, p, size, lights, u8(c[1]), p[c[0]]))
+}
+
+// The other colours as near EGA `was` as `took`, that the palette `p` does
+// not show and no kept slot shows in `lights`: "; as near: 28, 48, 52", or
+// "" (temp memory). On EGA's four levels a tie is the usual case.
+@(private = "file")
+as_near :: proc(l: ne.Limits, p: ne.Palette, size: int, lights: bit_set[ne.Light], was, took: u8) -> string {
+	dist :: proc(a, b: u8) -> int {
+		x, y := ne.ega_colour(a), ne.ega_colour(b)
+		dr, dg, db := int(x.r) - int(y.r), int(x.g) - int(y.g), int(x.b) - int(y.b)
+		return dr * dr + dg * dg + db * db
+	}
+	shown: [64]bool
+	for i in 0 ..< size do shown[p[i] & 63] = true
+	for k, role in l.kept {
+		if role not_in l.kept_named do continue
+		for li in lights do shown[k.ega[li] & 63] = true
+	}
+	d := dist(was, took)
+	b := strings.builder_make(context.temp_allocator)
+	for e in 0 ..< 64 {
+		if shown[e] || u8(e) == took || dist(was, u8(e)) != d do continue
+		strings.write_string(&b, "; as near: " if strings.builder_len(b) == 0 else ", ")
+		fmt.sbprintf(&b, "%v", e)
+	}
+	return strings.to_string(b)
+}
+
+// Whose kept colour EGA `x` is, among the lights `lights`: "the boxes'
+// rule keeps at night" (temp memory).
+@(private = "file")
+kept_colour_words :: proc(l: ne.Limits, x: u8, lights: bit_set[ne.Light]) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	for k, role in l.kept {
+		if role not_in l.kept_named do continue
+		shown: bit_set[ne.Light]
+		for li in lights do if k.ega[li] & 63 == x do shown += {li}
+		if shown == {} do continue
+		if strings.builder_len(b) > 0 do strings.write_string(&b, " and")
+		fmt.sbprintf(&b, " the boxes' %v keeps", ne.KEPT_WORDS[role])
+		if k.varies {
+			n := 0
+			for li in shown {
+				if n > 0 do strings.write_string(&b, " and")
+				strings.write_string(&b, ne.light_at(li))
+				n += 1
+			}
+		}
+	}
+	return strings.trim_left_space(strings.to_string(b))
 }
 
 // --- check ---
@@ -145,9 +232,11 @@ palette_check :: proc(args: []string) -> bool {
 	strict := false
 	paths := make([dynamic]string, context.temp_allocator)
 	kept := false
+	base := false
 	for a in args {
 		if a == "--slots" do strict = true
 		else if a == "--kept" do kept = true
+		else if a == "--base" do base = true
 		else do append(&paths, a)
 	}
 	if len(paths) == 0 do return ui.fail("palette check: need a file")
@@ -156,7 +245,7 @@ palette_check :: proc(args: []string) -> bool {
 		lines: [dynamic]string
 		ok: bool
 		if kept do lines, ok = kept_check_file(path)
-		else do lines, ok = check_file(path, &names, strict)
+		else do lines, ok = check_file(path, &names, strict, base)
 		for l in lines do fmt.println(l)
 		if !ok do good = false
 	}
@@ -165,7 +254,7 @@ palette_check :: proc(args: []string) -> bool {
 
 // One file's check, as the lines to print, and whether it passed.
 // `names` caches each game's palette names by its assets folder.
-check_file :: proc(path: string, names: ^map[string][]string, strict := false) -> (lines: [dynamic]string, ok: bool) {
+check_file :: proc(path: string, names: ^map[string][]string, strict := false, base := false) -> (lines: [dynamic]string, ok: bool) {
 	lines = make([dynamic]string, context.temp_allocator)
 	text, read := ne.read_data_file(path)
 	if !read {
@@ -190,7 +279,14 @@ check_file :: proc(path: string, names: ^map[string][]string, strict := false) -
 		}
 		line := fmt.tprintf("%v: ok, limits %v: %v slots, EGA's 64 colours", path, ne.limits_text(l), ne.limits_slots(l))
 		if l.default_palette != "" do line = fmt.tprintf("%v, default palette %v", line, l.default_palette)
-		if l.kept_named != {} do line = fmt.tprintf("%v, %v kept slot(s)", line, card_bits(l.kept_named))
+		if l.kept_named != {} {
+			line = fmt.tprintf("%v, %v kept slot(s)", line, card_bits(l.kept_named))
+			// What a base (the default, a host's, a peep's) may show only in
+			// its kept slots: every light's kept colours (no colour twice).
+			b := strings.builder_make(context.temp_allocator)
+			for c in ne.kept_colours(l) do fmt.sbprintf(&b, " %v", c)
+			line = fmt.tprintf("%v; a base palette shows EGA%v only in the kept slots", line, strings.to_string(b))
+		}
 		append(&lines, line)
 		return lines, true
 	}
@@ -224,6 +320,23 @@ check_file :: proc(path: string, names: ^map[string][]string, strict := false) -
 			append(&lines, fmt.tprintf("%v: %v", path, kept))
 			return lines, false
 		}
+		// No colour twice, as the game's load holds it (20 Dec 2026).
+		if repeat := ne.palette_repeat_fault(limits, np.palette, np.size, np.lines[:]); repeat != "" {
+			append(&lines, fmt.tprintf("%v: %v", path, repeat))
+			return lines, false
+		}
+		// The game's default is a base, every light's kept slots set into it
+		// as a close-up, a card or a cut shot shows it: the game's built check
+		// in its words. `--base` holds any file so (a host's, a glance's or a
+		// peep's base, which only the game's code names).
+		is_default := np.name == ne.limits_default_name(limits)
+		if is_default || base {
+			if f, l := ne.palette_base_fault(limits, np.palette, np.size, np.lines[:], ui.file_of(path)); f != "" {
+				who := "the default under a close-up, a card or a cut shot" if is_default else "as a base"
+				append(&lines, fmt.tprintf("%v: %v at %v: %v", path, who, ne.light_word(l), f))
+				return lines, false
+			}
+		}
 		line := fmt.tprintf("%v: ok, palette %v: %v", path, np.name, ne.palette_text(np.palette, size = np.size))
 		if limits.kept_named != {} {
 			b := strings.builder_make(context.temp_allocator)
@@ -232,6 +345,7 @@ check_file :: proc(path: string, names: ^map[string][]string, strict := false) -
 				strings.write_string(&b, ne.light_word(l))
 			}
 			line = fmt.tprintf("%v; kept slots: %v", line, strings.to_string(b))
+			if is_default || base do line = fmt.tprintf("%v; a base: each colour once with every light's kept slots set in", line)
 		}
 		append(&lines, line)
 		return lines, true

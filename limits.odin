@@ -182,7 +182,127 @@ parse_limits_file :: proc(text: string) -> (l: Limits, problem: string, ok: bool
 		if role not_in l.kept_named || k.slot < limits_slots(l) do continue
 		return fail(&l, k.line, fmt.tprintf("kept %v %v: slot %v is past this game's %v (0-%v)", KEPT_WORDS[role], k.slot, k.slot, limits_slots(l), limits_slots(l) - 1))
 	}
+	// No colour twice (20 Dec 2026): two kept slots never show one
+	// colour in the same light, or every palette of that light repeats it.
+	// Said on the later line.
+	for a, ra in l.kept {
+		if ra not_in l.kept_named do continue
+		for b, rb in l.kept {
+			if rb not_in l.kept_named || b.line <= a.line do continue
+			for li in Light {
+				if a.ega[li] != b.ega[li] do continue
+				return fail(&l, b.line, fmt.tprintf("kept %v %v: EGA %v%v is the %v's too (line %v): a palette shows each colour once", KEPT_WORDS[rb], b.slot, b.ega[li], light_at(li) if a.varies || b.varies else "", KEPT_WORDS[ra], a.line))
+			}
+		}
+	}
 	return l, "", true
+}
+
+// " by day", " at night": a light after a colour.
+light_at :: proc(l: Light) -> string {
+	if l == .Day do return " by day"
+	return fmt.tprintf(" at %v", light_word(l))
+}
+
+// The name of the game's default palette: the one its limits name
+// (`default_palette`), else `default` (palette_default).
+limits_default_name :: proc(l: Limits) -> string {
+	return l.default_palette if l.default_palette != "" else "default"
+}
+
+// `p` (the file `file`, with its `lines`) given light `l`'s kept colours
+// (palette_set_kept), and the first colour it then shows twice: "" or
+// "<file>, with <l>'s kept slots set in: <fault>" (temp memory). The built
+// check's words, and the tools' for a default or a base.
+palette_set_in_fault :: proc(lim: Limits, p: Palette, size: int, lines: []int, file: string, l: Light) -> string {
+	q := p
+	palette_set_kept(&q, lim, l)
+	if fault := palette_repeat_fault(lim, q, size, lines, l); fault != "" {
+		return fmt.tprintf("%v, with %v's kept slots set in: %v", file, light_word(l), fault)
+	}
+	return ""
+}
+
+// A base palette, which every light's kept colours are set into (the
+// default under a close-up, a card or a cut shot; a host's, a glance's or a
+// peep's file shown in lights with no file of their own): the first light
+// whose kept colours make it show one twice, and the fault
+// (palette_set_in_fault); "" when it shows each colour once in all four.
+palette_base_fault :: proc(lim: Limits, p: Palette, size: int, lines: []int, file: string) -> (fault: string, at: Light) {
+	if lim.kept_named == {} do return "", .Day
+	for l in Light {
+		if f := palette_set_in_fault(lim, p, size, lines, file, l); f != "" do return f, l
+	}
+	return "", .Day
+}
+
+// The colours a base palette may not show outside the kept slots: every
+// colour a kept slot shows in some light, in EGA order (temp memory).
+kept_colours :: proc(lim: Limits) -> []u8 {
+	seen: [64]bool
+	for k, role in lim.kept {
+		if role not_in lim.kept_named do continue
+		for l in Light do seen[k.ega[l] & 63] = true
+	}
+	out := make([dynamic]u8, context.temp_allocator)
+	for on, c in seen do if on do append(&out, u8(c))
+	return out[:]
+}
+
+// No colour twice in a palette (20 Dec 2026): a palette shows as many
+// different colours as it has slots. The first repeat in `p`'s first `size`
+// slots, or "" (temp memory): `slot J is EGA X, as slot I is (line A)`; or,
+// when one of the two is a kept slot, `slot J is EGA X, which game.limits
+// keeps in slot I for the boxes' <role> at <light> (its line M)`; then `: a
+// palette shows each colour once`. The slot named first is the one to
+// change (the one not kept). `lines`, when given, is the file's line for each
+// slot (Named_Palette.lines), and the fault starts `line N: `. `light`: the
+// light whose kept colours `p` carries, for a palette built with
+// palette_set_kept; without it, the lights the kept colour is shown in.
+palette_repeat_fault :: proc(l: Limits, p: Palette, size: int, lines: []int = nil, light: Maybe(Light) = nil) -> string {
+	n := clamp(size, 0, PALETTE_SLOTS_MAX)
+	kept_role :: proc(l: Limits, slot: int) -> (Kept_Role, bool) {
+		for k, role in l.kept do if role in l.kept_named && k.slot == slot do return role, true
+		return .Ink, false
+	}
+	line_of :: proc(lines: []int, slot: int) -> int {
+		return lines[slot] if slot < len(lines) else 0
+	}
+	for j in 1 ..< n {
+		for i in 0 ..< j {
+			x := p[j] & 63
+			if p[i] & 63 != x do continue
+			role_i, kept_i := kept_role(l, i)
+			role_j, kept_j := kept_role(l, j)
+			change, other, role, kept := j, i, role_i, kept_i
+			if kept_j && !kept_i do change, other, role, kept = i, j, role_j, true
+			at := ""
+			if ln := line_of(lines, change); ln > 0 do at = fmt.tprintf("line %v: ", ln)
+			if kept {
+				k := l.kept[role]
+				when_light := ""
+				if k.varies {
+					if li, one := light.?; one {
+						when_light = light_at(li)
+					} else {
+						b := strings.builder_make(context.temp_allocator)
+						for each in Light {
+							if k.ega[each] != x do continue
+							strings.write_string(&b, " and" if strings.builder_len(b) > 0 else "")
+							strings.write_string(&b, light_at(each))
+						}
+						when_light = strings.to_string(b)
+					}
+				}
+				return fmt.tprintf("%vslot %v is EGA %v, which game.limits keeps in slot %v for the boxes' %v%v (its line %v): a palette shows each colour once",
+					at, change, x, other, KEPT_WORDS[role], when_light, k.line)
+			}
+			first := ""
+			if ln := line_of(lines, other); ln > 0 do first = fmt.tprintf(" (line %v)", ln)
+			return fmt.tprintf("%vslot %v is EGA %v, as slot %v is%v: a palette shows each colour once", at, change, x, other, first)
+		}
+	}
+	return ""
 }
 
 // One `kept <role> <slot> <EGA>` or `kept <role> <slot> day <EGA> sunset
@@ -327,4 +447,47 @@ read_game_limits :: proc(dir: string) -> (l: Limits, problem: string, found, ok:
 	got.found = true
 	got.path = strings.clone(path)
 	return got, "", true, true
+}
+
+// Gives every slot of `p` (its first `size`) that is not kept and shows a
+// kept slot's colour a colour of its own: the unused EGA colour nearest it
+// (by red, green and blue, the lowest number on a tie). Returns the slots
+// changed, each with the colour it had (temp memory). For a tool that seeds
+// a palette with the kept colours (`nart palette new --light`), where a
+// light's rule or caption lands on a colour another slot already shows
+// (night's rule, EGA 1, on the card's blue). `also`: lights whose kept
+// colours the slots avoid too, for a palette any light's kept slots may be
+// set into (a host's, a peep's, the default: palette_set_kept). A repeat
+// between two slots that are not kept is left for palette_repeat_fault.
+palette_unrepeat :: proc(p: ^Palette, l: Limits, size: int, also: bit_set[Light] = {}) -> (changed: [dynamic][2]int) {
+	changed = make([dynamic][2]int, context.temp_allocator)
+	n := clamp(size, 0, PALETTE_SLOTS_MAX)
+	kept: [PALETTE_SLOTS_MAX]bool
+	by_kept, used: [64]bool
+	for k, role in l.kept {
+		if role not_in l.kept_named || k.slot >= n do continue
+		kept[k.slot] = true
+		for li in also do by_kept[k.ega[li] & 63], used[k.ega[li] & 63] = true, true
+	}
+	for i in 0 ..< n {
+		used[p[i] & 63] = true
+		if kept[i] do by_kept[p[i] & 63] = true
+	}
+	for i in 0 ..< n {
+		c := p[i] & 63
+		if kept[i] || !by_kept[c] do continue
+		want := ega_colour(c)
+		best, best_d := -1, max(int)
+		for e in 0 ..< 64 {
+			if used[e] do continue
+			got := ega_colour(u8(e))
+			dr, dg, db := int(want.r) - int(got.r), int(want.g) - int(got.g), int(want.b) - int(got.b)
+			if d := dr * dr + dg * dg + db * db; d < best_d do best, best_d = e, d
+		}
+		if best < 0 do continue // every colour in use: cannot happen with 64 colours and at most 64 slots
+		append(&changed, [2]int{i, int(c)})
+		p[i] = u8(best)
+		used[best] = true
+	}
+	return
 }
