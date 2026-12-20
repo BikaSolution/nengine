@@ -51,8 +51,10 @@ open :: proc(e: ^Editor, path: string) -> bool {
 	}
 	text, read := ne.read_data_file(path)
 	if !read {
-		// A palette that is not there yet: the card's own, at the game's size.
+		// A palette that is not there yet: the card's own, at the game's size,
+		// with the slots the game keeps for its boxes (day's).
 		e.doc = card(ui.base_name(path), e.slots)
+		ne.palette_set_kept(&e.doc.palette, limits, .Day)
 		e.dirty = true
 		return true
 	}
@@ -262,11 +264,18 @@ set_colour :: proc(e: ^Editor, n: int) {
 	e.dirty = true
 }
 
-@(private = "file")
+@(private)
 save :: proc(e: ^Editor, status: ^ui.Status) -> bool {
 	text, problem, ok := doc_text(e.doc, ui.base_name(e.path), e.slots)
 	if !ok {
 		ui.say(status, "not saved: %v", problem)
+		return false
+	}
+	// The slots the game keeps for its boxes: a palette the game would refuse
+	// is never saved (limits.odin, `kept`).
+	limits, _ := pixel.game_limits(pixel.game_assets(e.path))
+	if fault := ne.palette_kept_fault(limits, e.doc.palette); fault != "" {
+		ui.say(status, "not saved: %v", fault)
 		return false
 	}
 	if !ne.write_data_file(e.path, text) {

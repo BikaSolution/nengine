@@ -193,7 +193,7 @@ draw_canvas :: proc(w: ^World) {
 	}
 	// A card: the words alone, on a dark ground (conversation.odin).
 	if text, alpha, ok := conversation_card(w); ok {
-		rl.ClearBackground(CARD_GROUND)
+		rl.ClearBackground(card_ground())
 		draw_card(text, alpha)
 		if w.overlay.draw != nil do w.overlay.draw(w)
 		return
@@ -227,10 +227,18 @@ draw_canvas :: proc(w: ^World) {
 CARD_GROUND :: rl.Color{10, 9, 12, 255} // the Splash's ground
 CARD_INK :: rl.Color{0xAA, 0xAA, 0xAA, 255}
 
+// A card's ground: the comic's, if its theme gives one (comic_kept), else
+// CARD_GROUND.
+card_ground :: proc() -> rl.Color {
+	if the_look == .Comic && the_comic.card_ground.a != 0 do return the_comic.card_ground
+	return CARD_GROUND
+}
+
 // A card's words, centred in the middle two thirds of the canvas, fading in.
 @(private)
 draw_card :: proc(text: string, alpha: f32) {
 	ink := CARD_INK
+	if the_look == .Comic && the_comic.card_ink.a != 0 do ink = the_comic.card_ink
 	ink.a = u8(f32(ink.a) * alpha)
 	if the_look == .Comic {
 		// Lettered, as everything else is.
@@ -267,6 +275,7 @@ begin_canvas :: proc() {
 	// frame of a session drew no people (`!palette` at night saw it as
 	// thousands of pixels off its CPU twin). So they are made first.
 	ride_draw_setup()
+	screen_blend.on = false // a blend is drawn for its frame (screen_blend_end)
 	rl.BeginTextureMode(target)
 }
 

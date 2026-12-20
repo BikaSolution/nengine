@@ -158,6 +158,9 @@ picture through:
   night lit by electric light and a night lit by paraffin are two choices),
   or through what the room opens in when the light names none;
 - any one palette file of the game;
+- a host's own palette in a light, found as the game finds it
+  (`--seen "host owl_eyes night"`: `owl_eyes.night`, the light it borrows
+  from, then `owl_eyes`);
 - a draft: a `.palette` file beside the picture that the game does not have
   (or any, by path: `--seen "palette review/x/try.palette"`). A draft picture
   whose own `palette` line names a draft beside it opens through that draft;
@@ -196,6 +199,7 @@ picture holds slots.
 nart mygame/assets/characters/ada.char --seen "veranda night"     # the room as it opens at night
 nart mygame/assets/characters/ada.char --seen "veranda night 2"   # its second night line
 nart mygame/assets/sprites/lamp.sprite --seen "palette dusk"      # one palette
+nart mygame/assets/sprites/lamp.sprite --seen "host owl_eyes night" # a host's view at night
 nart mygame/review/x/lamp.sprite --game mygame --seen "palette dusk"
 ```
 
@@ -251,10 +255,11 @@ shows. A save through nart keeps the picture's comments where they stood.
 
 | Command | What it does |
 | --- | --- |
-| `nart palette new <file.palette> [from.palette]` | a palette: the card's own colours as many as the game has slots (`palette_card`), the slots not yet named (a name says what a slot is for in the game), or a copy of another under the new name; a palette of a smaller game is carried over whole, the slots past it the card's own ("slots 16-31 from the card's own") |
-| `nart palette check [--slots] <file>...` | a `game.limits` file read as the engine reads it (`ok, limits 4-6: 16 slots, ...`; a `default_palette` the game has no file for fails with its line); a `.palette` read as the game reads it (every slot of the game's size once, numbers 0-63, its name its file's); or a picture's legends (each a slot in range, or transparent; a picture with pixels and no legend is a fault) and its `palette` line (one name, with a file under the game's assets, or a draft `.palette` beside a picture outside them: "a draft beside it: the game has no such palette yet"). With `--slots`, legends still written as RGBA are a fault too, one line a picture ("16 legend(s) are slots written as RGBA, first at line 9"): the gate once a game is converted. One line a file; exit 1 on any fault, with its line |
+| `nart palette new [--light <light>] <file.palette> [from.palette]` | a palette of the game's slots: the card's own colours (`palette_card`), or a copy of `from.palette` under the new name (a smaller game's carried over, the slots past it the card's own), with the game's kept slots (`kept` in `game.limits`) in day's colours or the light's, said slot by slot ("kept slots, night: ink 0=0 paper 3=55 (was 3) ...") |
+| `nart palette check [--slots] <file>...` | a `game.limits` file read as the engine reads it (`ok, limits 4-6: 16 slots, ...`; a `default_palette` the game has no file for fails with its line); a `.palette` read as the game reads it (every slot of the game's size once, numbers 0-63, its name its file's, the game's kept slots shown: "; kept slots: day, sunrise" says the lights whose set it carries, and one that breaks them fails with its line and the kept line's); or a picture's legends (each a slot in range, or transparent; a picture with pixels and no legend is a fault) and its `palette` line (one name, with a file under the game's assets, or a draft `.palette` beside a picture outside them: "a draft beside it: the game has no such palette yet"). With `--slots`, legends still written as RGBA are a fault too, one line a picture ("16 legend(s) are slots written as RGBA, first at line 9"): the gate once a game is converted. One line a file; exit 1 on any fault, with its line |
+| `nart palette check --kept <file>...` | which of a picture's pixels paint in a slot the game keeps, slot by slot ("paints 12 px in slot 5, kept for the rule (EGA 20 by day, 4 at sunset, 1 at night, 20 at sunrise)"). A kept slot is paint too: a fault for a `.char` (seen in every light) and for a sprite shown in lights where the slot is not one colour (a base with no `<name>.<light>.sprite` beside it for those lights); a note for a picture shown in one light, and for a slot kept the same in every light. charfile's `kept_paint` says the same. Exit 1 on a fault |
 | `nart convert [--dry] [--follow] <file>...` | a picture's RGBA legends written as slots, and nothing else in the file touched. Refused, the file untouched, when a colour is not one of the game's slots (the line, the key and the colour are named), when the result would not load as the same picture, pixel for pixel, or when the path is a link (in a linked scratch copy it would write the live game's file; `--follow` writes through it) |
-| `nart palette sheet <room> [out.png] [--scale N] [--with <char>,...] [--flags <flag>,...] [--try <light>=<file.palette>]` | one picture of the room in each light it has (painted, or given a `palette` line), through each of that light's palettes: the painting, the sprite objects whose `when=` holds with the row's flags (and `--flags`) set, back to front as the room draws them, and its people beside it, each on the sheet's ground and on a strip of the room at its floor, names under them. `--with` adds a person, `--try` a row through a draft palette. Each row's line says how many sprite objects wait on a flag that row has not set, and a last line names those flags (`flags this room's objects wait on, set in no row: lamps_lit (give --flags)`). A room is found by its name under the working folder's games, else in the game the working folder is in; a room's name found in two games is refused: name its `.scene`, or give `--game` |
+| `nart palette sheet <room> [out.png] [--scale N] [--with <char>,...] [--flags <flag>,...] [--try <light>=<file.palette>]` | one picture of the room in each light it has, through each of that light's palettes: the painting and the sprite objects whose `when=` holds (`--flags` sets more), back to front, and its people beside it on the room's floor. `--with` adds a person, `--try` a row through a draft palette. Each row says how many objects wait on a flag it has not set; a last line names those flags. The room is a name under the working folder's games, or its `.scene` (or `--game`) when two games have it |
 | `nart dither <file> <from> <with> <ratio>` / `nart ramp <file> <name> <colour>...` | a colour is a slot's number (0 to the game's last slot) or six-digit hex |
 
 ```sh

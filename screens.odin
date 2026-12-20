@@ -553,7 +553,7 @@ draw_slot_rows :: proc(w: ^World) -> string {
 		live := (info.used && !info.stale) || s.kind == .Save
 		lit := (row == s.hover && live) || row == s.armed
 		sf := c.picked if lit else c.row
-		surface_box(rx0, ry0, rx1, ry1, sf)
+		surface_box(rx0, ry0, rx1, ry1, sf, faded = !live)
 		ty := row_text_y(ry0, ry1)
 		left := gx(rx0 + 5)
 		letters_draw(slot_column(info.slot), left, ty, sf.ink if live else sf.faded)

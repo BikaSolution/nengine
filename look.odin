@@ -97,6 +97,49 @@ Comic :: struct {
 	subtitle: rl.Color, // and the line under it
 	note:     rl.Color, // and its note under the choices
 	capitals: bool,     // comic lettering: every word in capitals
+	// A row or button that cannot be picked takes its faded ink for its line
+	// too, not black: the live one stands out by its line (comic_kept).
+	faded_lines: bool,
+	// A conversation's card: its ground and words. Zero: CARD_GROUND and
+	// CARD_INK, as every theme had.
+	card_ground, card_ink: rl.Color,
+}
+
+// The comic in the slots the game keeps in every palette (limits.odin,
+// `kept`): flat fills, no weave, and every colour a kept slot's key, so the
+// boxes look the same on every screen and follow the light the way the
+// palettes do (each palette carries its light's rule and caption). Paper for
+// the balloons, panels and rows; the caption's colour for narration and
+// whatever is picked; ink for the words and every line; the rule's colour
+// for names and the rule inside a box; quiet for stage directions, keys and
+// what cannot be picked, whose line is quiet too. The portrait sits on the
+// paper. False, and the default theme, when the game does not keep all five
+// roles.
+//
+//     ne.set_look(.Comic, ne.comic_kept(assets.limits) or_else ne.COMIC_PARCHMENT)
+comic_kept :: proc(l: Limits) -> (c: Comic, ok: bool) {
+	if l.kept_named != {.Ink, .Paper, .Quiet, .Rule, .Caption} do return COMIC_BEGA, false
+	ink, paper, quiet := kept_key(l, .Ink), kept_key(l, .Paper), kept_key(l, .Quiet)
+	rule, caption := kept_key(l, .Rule), kept_key(l, .Caption)
+	on := Surface{paper = {a = paper, b = paper}, ink = ink, name = rule, aside = quiet, faded = quiet, rule = rule}
+	plain := on
+	plain.rule = {}
+	cap := Surface{paper = {a = caption, b = caption}, ink = ink, name = rule, aside = quiet, faded = quiet, rule = rule}
+	pick := cap
+	pick.rule = {}
+	return Comic {
+		balloon = on, caption = cap, prompt = on, bar = on, panel = on, row = plain, picked = pick,
+		title = cap, tag = pick, line = ink, ground = paper, heading = caption, subtitle = paper, note = caption,
+		capitals = true, faded_lines = true, card_ground = ink, card_ink = paper,
+	}, true
+}
+
+// The key of the slot kept for `role` (limits.odin): what to draw in, for a
+// game's own pages (a notebook, a score) to match the boxes. Black when the
+// game keeps none for it.
+kept_key :: proc(l: Limits, role: Kept_Role) -> rl.Color {
+	if role not_in l.kept_named do return slot_key(0)
+	return slot_key(l.kept[role].slot)
 }
 
 // bEGA, by name, for the themes below (palette.odin's BEGA is a variable).
@@ -449,12 +492,21 @@ round_outline :: proc(x0, y0, x1, y1: f32, c: rl.Color) {
 	grid_fill(x1 - 1, y1 - 1, x1 - 1, y1 - 1, c)
 }
 
+// The line round a box: the comic's black, or under `faded_lines` the
+// surface's faded ink when the box cannot be picked.
+@(private)
+box_line :: proc(c: Comic, s: Surface, faded: bool) -> rl.Color {
+	return s.faded if faded && c.faded_lines else c.line
+}
+
 // A box in a surface: its paper, a black line round it (two, `double`, for a
 // heavy panel), and the surface's rule one paper pixel inside that. `round`
 // steps the corners as a balloon's are. The shadow is the caller's.
+// `faded`: a box that cannot be picked; under `faded_lines` its line is the
+// surface's faded ink.
 @(private)
-surface_box :: proc(x0, y0, x1, y1: f32, s: Surface, round := false, double := false) {
-	line := the_comic.line
+surface_box :: proc(x0, y0, x1, y1: f32, s: Surface, round := false, double := false, faded := false) {
+	line := box_line(the_comic, s, faded)
 	if round {
 		paper_fill(x0 + 1, y0 + 2, x1 - 1, y1 - 2, s.paper)
 		paper_fill(x0 + 2, y0 + 1, x1 - 2, y0 + 1, s.paper)
@@ -877,7 +929,7 @@ draw_comic_button :: proc(r: rl.Rectangle, label: string, picked, ready: bool) {
 	x1, y1 := math.round((r.x + r.width) / s) - 1, math.round((r.y + r.height) / s) - 1
 	grid_fill(x0 + 2, y0 + 2, x1 + 2, y1 + 2, c.line)
 	sf := c.picked if picked else c.row
-	surface_box(x0, y0, x1, y1, sf)
+	surface_box(x0, y0, x1, y1, sf, faded = !ready)
 	tw := letters_width(label)
 	cx := (gx(x0) + gx(x1 + 1)) / 2
 	// The capitals stand from 2 to 7 font pixels under the top of the line.

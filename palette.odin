@@ -679,6 +679,7 @@ Named_Palette :: struct {
 	palette: Palette,
 	size:    int,                 // how many slots it gives
 	slots:   [PALETTE_SLOTS_MAX]string, // each slot's name; "" for none
+	lines:   [PALETTE_SLOTS_MAX]int,    // the line each slot is given on, for a fault (palette_kept_fault)
 	// The file's comments and blank lines, as written: before the `palette`
 	// line, above each slot's line, at the end of each slot's line, and after
 	// the last slot.
@@ -750,6 +751,7 @@ parse_palette_file :: proc(text: string, name: string, slots: int) -> (p: Named_
 			if !ega_ok || ega < 0 || ega > 63 do return fail(&p, n, fmt.tprintf("%q is not an EGA colour (0-63)", words[2]))
 			if given[slot] != 0 do return fail(&p, n, fmt.tprintf("slot %v again (first on line %v)", slot, given[slot]))
 			given[slot] = n
+			p.lines[slot] = n
 			p.palette[slot] = u8(ega)
 			if len(words) > 3 do p.slots[slot] = strings.clone(strings.join(words[3:], " ", context.temp_allocator))
 			p.above[slot] = strings.clone(strings.to_string(loose))
@@ -834,6 +836,15 @@ assets_load_palette :: proc(a: ^Assets, path: string) -> bool {
 		}
 		note(a, fmt.tprintf("%v: %v", path, problem))
 		return false
+	}
+	// The slots the game keeps for its boxes (limits.odin, `kept`): a
+	// palette that does not show them is refused, with its line.
+	if !a.limits_broken {
+		if fault := palette_kept_fault(a.limits, p.palette, p.lines[:]); fault != "" {
+			note(a, fmt.tprintf("%v: %v", path, fault))
+			named_palette_destroy(&p)
+			return false
+		}
 	}
 	if a.palettes == nil do a.palettes = make(map[string]Named_Palette)
 	if old, has := a.palettes[name]; has {

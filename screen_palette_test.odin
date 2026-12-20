@@ -592,6 +592,23 @@ a_peep_takes_its_palette_in_order :: proc(t: ^testing.T) {
 	append(&w.scenes[1].palettes, Scene_Palette{.Night, strings.clone("shed_night"), strings.clone("")})
 	testing.expect_value(t, screen_palette_now(&w), moved(2, 16))
 	testing.expect_value(t, said(&w), "peep gap: far room shed night: shed_night")
+
+	// A game that keeps slots (limits.odin): the aperture's palette found by
+	// the far room's light, `<name>.<light>` first, as a host's; and the base
+	// given that light's kept colours (review A, fault 6).
+	lim, problem, ok := parse_limits_file("pixel_limit 4\npalette_limit 6\nkept rule 6 day 20 sunset 4 night 1 sunrise 20\n")
+	testing.expect(t, ok, problem)
+	a.limits = lim
+	gap.peep.palette = old
+	want := night_test()
+	want[6] = 1
+	testing.expect_value(t, screen_palette_now(&w), want)
+	testing.expect_value(t, said(&w), "peep gap: yard_night (night's kept slots)")
+	own := moved(9, 1)
+	own[6] = 1
+	add_palette(&a, "yard_night.night", own)
+	testing.expect_value(t, screen_palette_now(&w), own)
+	testing.expect_value(t, said(&w), "peep gap: yard_night.night")
 }
 
 // Each of the rule's other screens that names a palette is shown in it.
@@ -646,6 +663,28 @@ the_rules_screens_take_their_named_palettes :: proc(t: ^testing.T) {
 	lines[0].shot, lines[0].card = nil, true
 	testing.expect_value(t, screen_palette_now(&w), PALETTE_DEFAULT)
 	testing.expect_value(t, said(&w), "card (default: built in)")
+
+	// A game that keeps slots: a close-up or a card with no palette of its
+	// own shows the default with the hour's kept colours (review B2).
+	lim, problem2, ok := parse_limits_file("pixel_limit 4\npalette_limit 6\nkept rule 6 day 20 sunset 4 night 1 sunrise 20\n")
+	testing.expect(t, ok, problem2)
+	a.limits = lim
+	want := PALETTE_DEFAULT
+	want[6] = 1
+	testing.expect_value(t, screen_palette_now(&w), want)
+	testing.expect_value(t, said(&w), "card (default: built in) (night's kept slots)")
+	bare := Sprite{texture = {id = 1}}
+	lines[0].shot, lines[0].card = &bare, false
+	testing.expect_value(t, screen_palette_now(&w), want)
+	testing.expect_value(t, said(&w), "close-up (default: built in) (night's kept slots)")
+	lines[0].shot = &close // its own palette: as it is
+	testing.expect_value(t, said(&w), "close-up: shot")
+	testing.expect_value(t, screen_palette_now(&w), moved(3, 24))
+	yard_now = .Day
+	relight(&w)
+	lines[0].shot = &bare
+	testing.expect_value(t, screen_palette_now(&w), PALETTE_DEFAULT) // day's pair is the default's: nothing set
+	testing.expect_value(t, said(&w), "close-up (default: built in)")
 	w.talk = nil
 }
 
@@ -689,7 +728,7 @@ the_title_and_the_logo_take_their_own :: proc(t: ^testing.T) {
 	m.palettes = {"title_day", "title_night"}
 	testing.expect_value(t, menu_palette(&m, 0.2, &a), moved(1, 9))
 	testing.expect_value(t, menu_palette(&m, 0.5, &a), night_test())
-	testing.expect_value(t, menu_palette_name(&m, 0.7), "title_night")
+	testing.expect_value(t, menu_palette_name(&m, 0.7, &a), "title_night")
 	testing.expect_value(t, menu_palette(&m, 0.7, nil), PALETTE_DEFAULT) // no assets: the built-in default
 	testing.expect(t, strings.has_prefix(menu_palette_words(&m, 0.2, &a), "title_day: 0 9 2"))
 	m.palettes = {}
