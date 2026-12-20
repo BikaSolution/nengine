@@ -722,48 +722,48 @@ the_kept_slots_are_checked_and_seeded :: proc(t: ^testing.T) {
 	testing.expect(t, !pixel.seen_pick(&s, "host owl dusk"))
 }
 
-// `palette check --kept`: a kept slot is paint too. The game keeps ink in
-// slot 0 and a rule in slot 5 that is EGA 20 by day, 4 at sunset, 1 at night.
+// `palette check --kept` reports what a picture's kept slots show in each
+// light it is shown in: never a fault (a kept slot is paint too, 20 Dec
+// 2026); what changes with the light is said.
 @(test)
-a_picture_in_a_kept_slot_is_held_by_the_lights_it_shows_in :: proc(t: ^testing.T) {
+a_picture_in_a_kept_slot_is_reported_by_the_lights_it_shows_in :: proc(t: ^testing.T) {
 	g := game_make(t)
 	defer game_destroy(&g)
 	write(g, "assets/game.limits", "pixel_limit 4\npalette_limit 6\nkept ink 0 0\nkept rule 5 day 20 sunset 4 night 1 sunrise 4\n")
 	// A lamp painting black (slot 0, the ink's, the same in every light) and
-	// brown (slot 6, not kept): a note.
+	// brown (slot 6, not kept).
 	lines, ok := kept_check_file(at(g, "assets/sprites/lamp.sprite"))
 	testing.expect(t, ok, strings.join(lines[:], "\n", context.temp_allocator))
-	testing.expect(t, strings.has_suffix(lines[0], "lamp.sprite: paints 1 px in slot 0, kept for the ink (EGA 0 in every light): note, the same on every screen"), lines[0])
+	testing.expect(t, strings.has_suffix(lines[0], "lamp.sprite: paints 1 px in slot 0: the ink's EGA 0 in every light: the same wherever it is shown"), lines[0])
+	testing.expect_value(t, len(lines), 1)
 
-	// A base sprite painting slot 5, with no painting for another light: a fault.
+	// A base sprite painting slot 5, shown in every light: it changes.
 	five, _ := strings.replace(SPRITE, "pal X 170,85,0,255", "pal X 5", 1, context.temp_allocator)
 	write(g, "assets/sprites/sign.sprite", five)
 	lines, ok = kept_check_file(at(g, "assets/sprites/sign.sprite"))
-	testing.expect(t, !ok)
 	all := strings.join(lines[:], "\n", context.temp_allocator)
-	testing.expect(t, strings.contains(all, "sign.sprite: paints 1 px in slot 5, kept for the rule (EGA 20 by day, 4 at sunset, 1 at night, 4 at sunrise), and it is shown at day, sunset, night and sunrise, where the slot is not one colour"), all)
-	testing.expect(t, strings.contains(all, "paints 1 px in slot 0, kept for the ink (EGA 0 in every light): note, the same on every screen"), all)
+	testing.expect(t, ok, all)
+	testing.expect(t, strings.contains(all, "sign.sprite: paints 1 px in slot 5: the rule's EGA 20 by day; the rule's EGA 4 at sunset and at sunrise; the rule's EGA 1 at night: it changes colour with the light"), all)
+	// The run's last line counts them (fix round 2).
+	testing.expect_value(t, kept_summary({"s: paints 1 px in slot 5: ...: it changes colour with the light", "a: ok, paints in no kept slot", "b: paints 1 px in slot 0: the ink's EGA 0 in every light: the same wherever it is shown", "c: ...: kept there only; elsewhere its palette decides", "d: cannot read"}, 4),
+		"kept: 4 picture(s): 1 slot(s) change colour with the light, 1 kept there only, 1 the same wherever shown; 1 picture(s) paint in no kept slot; 1 other line(s)")
 
-	// The night painting alone: a note. Then with a sunset painting too, the
+	// The night painting alone: one colour. With a sunset painting too, the
 	// base shows by day only and the sunset one at sunset and sunrise (both 4).
 	write(g, "assets/sprites/sign.night.sprite", five)
 	lines, ok = kept_check_file(at(g, "assets/sprites/sign.night.sprite"))
 	all = strings.join(lines[:], "\n", context.temp_allocator)
 	testing.expect(t, ok, all)
-	testing.expect(t, strings.contains(all, "slot 5, kept for the rule (EGA 20 by day, 4 at sunset, 1 at night, 4 at sunrise): note, shown only at night, where it is EGA 1"), all)
-	lines, ok = kept_check_file(at(g, "assets/sprites/sign.sprite"))
-	testing.expect(t, !ok, "day still lends itself to sunset and sunrise")
+	testing.expect(t, strings.contains(all, "sign.night.sprite: paints 1 px in slot 5: the rule's EGA 1 at night: the same wherever it is shown"), all)
 	write(g, "assets/sprites/sign.sunset.sprite", five)
-	lines, ok = kept_check_file(at(g, "assets/sprites/sign.sunset.sprite"))
+	lines, _ = kept_check_file(at(g, "assets/sprites/sign.sunset.sprite"))
 	all = strings.join(lines[:], "\n", context.temp_allocator)
-	testing.expect(t, ok, all)
-	testing.expect(t, strings.contains(all, "shown only at sunset and sunrise, where it is EGA 4"), all)
-	lines, ok = kept_check_file(at(g, "assets/sprites/sign.sprite"))
+	testing.expect(t, strings.contains(all, "slot 5: the rule's EGA 4 at sunset and at sunrise: the same wherever it is shown"), all)
+	lines, _ = kept_check_file(at(g, "assets/sprites/sign.sprite"))
 	all = strings.join(lines[:], "\n", context.temp_allocator)
-	testing.expect(t, ok, all)
-	testing.expect(t, strings.contains(all, "shown only at day, where it is EGA 20"), all)
+	testing.expect(t, strings.contains(all, "slot 5: the rule's EGA 20 by day: the same wherever it is shown"), all)
 
-	// A character in slot 5: a fault in every case.
+	// A character, in every light.
 	c := ne.character_new("teller", 2, 1)
 	defer ne.character_destroy(&c)
 	part := ne.character_add_part(&c, "front", 16)
@@ -772,8 +772,28 @@ a_picture_in_a_kept_slot_is_held_by_the_lights_it_shows_in :: proc(t: ^testing.T
 	write(g, "assets/characters/teller.char", ne.character_text(&c))
 	lines, ok = kept_check_file(at(g, "assets/characters/teller.char"))
 	all = strings.join(lines[:], "\n", context.temp_allocator)
-	testing.expect(t, !ok, all)
-	testing.expect(t, strings.contains(all, "teller.char: paints 1 px in slot 5, kept for the rule (EGA 20 by day, 4 at sunset, 1 at night, 4 at sunrise), and a character is seen in every light: paint it in a slot that is not kept"), all)
+	testing.expect(t, ok, all)
+	testing.expect(t, strings.contains(all, "teller.char: paints 1 px in slot 5: the rule's EGA 20 by day; the rule's EGA 4 at sunset and at sunrise; the rule's EGA 1 at night: it changes colour with the light"), all)
+
+	// Kept slots that move with the light: fair hair in the caption's slot
+	// turns apricot at sunset, and is the palette's own at night.
+	write(g, "assets/game.limits", "pixel_limit 4\npalette_limit 6\nkept ink 0 0\nkept caption day 5 62 sunset 5 46 night 11 59 sunrise 5 62\n")
+	lines, ok = kept_check_file(at(g, "assets/characters/teller.char"))
+	all = strings.join(lines[:], "\n", context.temp_allocator)
+	testing.expect(t, ok, all)
+	testing.expect(t, strings.contains(all, "teller.char: paints 1 px in slot 5: the caption's EGA 62 by day and at sunrise; the caption's EGA 46 at sunset; its palette's own colour at night: it changes colour with the light"), all)
+	// A slot kept in one light only: what it shows there, and no claim for the
+	// rest, which its palette decides (review B, fault 4).
+	write(g, "assets/game.limits", "pixel_limit 4\npalette_limit 6\nkept ink 0 0\nkept rule day 6 20 sunset 5 4 night 1 1 sunrise 6 20\n")
+	lines, ok = kept_check_file(at(g, "assets/characters/teller.char"))
+	all = strings.join(lines[:], "\n", context.temp_allocator)
+	testing.expect(t, ok, all)
+	testing.expect(t, strings.contains(all, "teller.char: paints 1 px in slot 5: its palette's own colour by day, at night and at sunrise; the rule's EGA 4 at sunset: kept there only; elsewhere its palette decides"), all)
+	write(g, "assets/game.limits", "pixel_limit 4\npalette_limit 6\nkept ink 0 0\nkept caption day 5 62 sunset 5 46 night 11 59 sunrise 5 62\n")
+	// A painting for night alone, in a slot kept only by day and at sunset: not said.
+	lines, ok = kept_check_file(at(g, "assets/sprites/sign.night.sprite"))
+	all = strings.join(lines[:], "\n", context.temp_allocator)
+	testing.expect(t, ok && !strings.contains(all, "slot 5"), all)
 
 	// A game that keeps nothing.
 	write(g, "assets/game.limits", "pixel_limit 4\npalette_limit 6\n")
@@ -869,7 +889,7 @@ a_move_says_the_other_way_out :: proc(t: ^testing.T) {
 	testing.expect(t, ok, problem)
 	p := ne.PALETTE_DEFAULT
 	ne.palette_set_kept(&p, lim, .Night)
-	moves := ne.palette_unrepeat(&p, lim, 16)
+	moves := ne.palette_unrepeat(&p, lim, 16, .Night)
 	defer delete(moves)
 	testing.expect_value(t, len(moves), 1)
 	if len(moves) != 1 do return
@@ -877,4 +897,66 @@ a_move_says_the_other_way_out :: proc(t: ^testing.T) {
 	words := move_words("night.palette", lim, p, 16, {.Night}, moves[0])
 	testing.expect(t, strings.has_prefix(words, "night.palette: slot 1 was EGA 1, a colour the boxes' rule keeps at night: now EGA "), words)
 	testing.expect(t, strings.has_suffix(words, " (no colour twice; or the kept colour is the one to change)"), words)
+}
+
+// Kept slots that move with the light: the limits line says where a base
+// may show each kept colour, and `--host` holds a host's file as the game
+// does (its lights, and every handover), where `--base` would refuse a file
+// the game never shows so.
+@(test)
+a_hosts_palette_is_held_as_the_game_holds_it :: proc(t: ^testing.T) {
+	g := game_make(t)
+	defer game_destroy(&g)
+	write(g, "assets/game.limits", "pixel_limit 4\npalette_limit 6\nkept ink 0 0\nkept quiet 8 56\nkept paper 10 55\nkept rule day 6 20 sunset 4 4 night 1 1 sunrise 6 20\nkept caption day 14 62 sunset 14 46 night 11 59 sunrise 14 62\n")
+	names := make(map[string][]string, allocator = context.temp_allocator)
+	lines, ok := check_file(at(g, "assets/game.limits"), &names)
+	testing.expect(t, ok)
+	if ok do testing.expect(t, strings.has_suffix(lines[0], ", 5 kept slot(s), some moving with the light; a base palette shows each kept colour only where it is kept: EGA 0 in slot 0, 1 in slot 1, 4 in slot 4, 20 in slot 6, 46 in slot 14, 55 in slot 10, 56 in slot 8, 59 in slot 11, 62 in slot 14"), lines[0])
+	palette :: proc(name: string, p: ne.Palette) -> string {
+		b := strings.builder_make(context.temp_allocator)
+		fmt.sbprintf(&b, "# nengine palette\npalette %v\n", name)
+		for i in 0 ..< 16 do fmt.sbprintf(&b, "slot %v %v\n", i, p[i])
+		return strings.to_string(b)
+	}
+	def := ne.PALETTE_DEFAULT
+	def[10] = 55
+	eyes := def
+	eyes[6] = 46 // apricot where day keeps its rule: day's set always covers it
+	sunset := def
+	sunset[14] = 46
+	write(g, "assets/palettes/default.palette", palette("default", def))
+	write(g, "assets/palettes/eyes.palette", palette("eyes", eyes))
+	write(g, "assets/palettes/eyes.sunset.palette", palette("eyes.sunset", sunset))
+	write(g, "assets/palettes/eyes.night.palette", palette("eyes.night", def))
+	write(g, "assets/palettes/eyes.sunrise.palette", palette("eyes.sunrise", def))
+	clear(&names)
+	lines, ok = check_file(at(g, "assets/palettes/eyes.palette"), &names, host = true)
+	all := strings.join(lines[:], "\n", context.temp_allocator)
+	testing.expect(t, ok, all)
+	testing.expect(t, strings.has_suffix(all, "; a host's, shown by day: each colour once in its light and in every handover"), all)
+	clear(&names)
+	lines, ok = check_file(at(g, "assets/palettes/eyes.palette"), &names, base = true)
+	testing.expect(t, !ok)
+	// With no night file, the base is shown at night as well, and the
+	// handover with the room still at sunset shows apricot twice.
+	os.remove(at(g, "assets/palettes/eyes.night.palette"))
+	clear(&names)
+	lines, ok = check_file(at(g, "assets/palettes/eyes.palette"), &names, host = true)
+	all = strings.join(lines[:], "\n", context.temp_allocator)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.has_suffix(all, "eyes.palette: as a host's at night, in the handover with the room still at sunset: eyes.palette, with night's kept slots set in and sunset's over them: line 9: slot 6 is EGA 46, which game.limits keeps in slot 14 for the boxes' caption at sunset (its line 7): a palette shows each colour once"), all)
+	testing.expect_value(t, host_lights("eyes", palettes_near(at(g, "assets/palettes/eyes.palette"), &names)), bit_set[ne.Light]{.Day, .Night})
+	testing.expect_value(t, host_lights("eyes.sunset", palettes_near(at(g, "assets/palettes/eyes.palette"), &names)), bit_set[ne.Light]{.Sunset})
+	// A file named for a light carries the set of every light that finds it,
+	// as the load holds it: with no sunrise file, sunrise borrows the
+	// sunset one, which shows apricot where sunrise keeps yellow (review B).
+	clear(&names)
+	lines, ok = check_file(at(g, "assets/palettes/eyes.sunset.palette"), &names, host = true)
+	testing.expect(t, ok, strings.join(lines[:], "\n", context.temp_allocator))
+	os.remove(at(g, "assets/palettes/eyes.sunrise.palette"))
+	clear(&names)
+	lines, ok = check_file(at(g, "assets/palettes/eyes.sunset.palette"), &names, host = true)
+	all = strings.join(lines[:], "\n", context.temp_allocator)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.has_suffix(all, "eyes.sunset.palette: as a host's at sunrise: eyes.sunset.palette line 17: slot 14 is EGA 46; game.limits keeps slot 14 for the boxes' caption as EGA 62 at sunrise (its line 7)"), all)
 }

@@ -418,12 +418,12 @@ the_screen_takes_the_rooms_palette_for_its_light :: proc(t: ^testing.T) {
 	w.overlay = {}
 
 	// The game may choose for itself, and hand the rest to the rule.
-	w.screen_palette = proc(w: ^World, say: ^strings.Builder) -> Palette {
+	w.screen_palette = proc(w: ^World, say: ^strings.Builder) -> (Palette, Light) {
 		if w.light == .Night {
 			if say != nil do strings.write_string(say, "game")
-			return moved(5, 5)
+			return moved(5, 5), .Night
 		}
-		return screen_palette_rule(w, say)
+		return screen_palette_lit(w, say)
 	}
 	testing.expect_value(t, said(&w), "game")
 	yard_now = .Day
@@ -828,4 +828,98 @@ a_palette_file_has_the_games_number_of_slots :: proc(t: ^testing.T) {
 		os.remove_all(dir)
 		assets_destroy(&a)
 	}
+}
+
+// The light a screen's palette was built for, which the boxes take
+// (kept_light_now): a peep's is the light its palette was given, the far
+// room's, not the light latched in hers; the room's is hers.
+@(test)
+a_peep_says_the_light_its_palette_was_built_for :: proc(t: ^testing.T) {
+	a: Assets
+	defer assets_destroy(&a)
+	w: World
+	defer destroy_world(&w)
+	yard_world(t, &w, &a)
+	yard_now = .Day
+	relight(&w)
+	yard_now = .Night // the clock moves on; her room's light is latched
+	_, l := screen_palette_lit(&w)
+	testing.expect_value(t, l, Light.Day)
+	shot := Sprite{texture = {id = 1}, own_palette = "shot"}
+	windows := []Peep_Window{{peep = "gap", shot = &shot}}
+	w.peep_windows = windows
+	w.peeping = {active = true, window = 0, object = "gap"}
+	defer w.peeping = {}
+	_, l = screen_palette_lit(&w)
+	testing.expect_value(t, l, Light.Night)
+	testing.expect_value(t, w.light, Light.Day)
+	// Its painted far half's own palette, then the far room's: the far
+	// room's light both times, not hers.
+	gap := find_object(&w.scenes[0], "gap")
+	old := gap.peep.palette
+	gap.peep.palette = ""
+	defer gap.peep.palette = old
+	_, l = screen_palette_lit(&w)
+	testing.expect_value(t, l, Light.Night)
+	windows[0].shot = nil
+	append(&w.scenes[1].palettes, Scene_Palette{.Night, strings.clone("shed_night"), strings.clone("")})
+	p: Palette
+	p, l = screen_palette_lit(&w)
+	testing.expect_value(t, p, moved(2, 16))
+	testing.expect_value(t, l, Light.Night)
+	w.peeping = {}
+	// A close-up: the light its own palette's name says, else hers.
+	add_palette(&a, "lamp.night", moved(5, 40))
+	close := Sprite{texture = {id = 1}, own_palette = "lamp.night"}
+	lines := []Talk_Line{{text = "Hm.", shot = &close}}
+	talk := Conversation{lines = lines, running = true}
+	w.talk = &talk
+	defer w.talk = nil
+	_, l = screen_palette_lit(&w)
+	testing.expect_value(t, l, Light.Night)
+	close.own_palette = "shot"
+	_, l = screen_palette_lit(&w)
+	testing.expect_value(t, l, Light.Day)
+}
+
+// An overlay, an announcement and a cut whose palette's name says a light:
+// that light, though hers is latched in another (fix round 2).
+@(test)
+a_named_palette_says_its_light_over_any_screen :: proc(t: ^testing.T) {
+	a: Assets
+	defer assets_destroy(&a)
+	w: World
+	defer destroy_world(&w)
+	yard_world(t, &w, &a)
+	yard_now = .Day
+	relight(&w)
+	yard_now = .Night
+	add_palette(&a, "lamp.night", moved(5, 40))
+	w.overlay = {draw = proc(w: ^World) {}, palette = "lamp.night"}
+	_, l := screen_palette_lit(&w)
+	testing.expect_value(t, l, Light.Night)
+	w.overlay = {}
+	an := Announcement{name = "found", palette = "lamp.night"}
+	w.announcing = &an
+	_, l = screen_palette_lit(&w)
+	testing.expect_value(t, l, Light.Night)
+	close := Sprite{texture = {id = 1}, own_palette = "lamp.night"}
+	an.palette, an.shot = "", &close
+	_, l = screen_palette_lit(&w)
+	testing.expect_value(t, l, Light.Night)
+	w.announcing = nil
+	cut := Cutscene{name = "dusk", palette = "lamp.night"}
+	w.cut = {world = true, running = true, cut = &cut}
+	defer w.cut = {}
+	_, l = screen_palette_lit(&w)
+	testing.expect_value(t, l, Light.Night)
+	a.sprites["lamp_shot"] = Sprite{texture = {id = 1}, own_palette = "lamp.night"}
+	defer delete_key(&a.sprites, "lamp_shot") // no texture to unload
+	cut.palette = ""
+	w.cut.shot = "lamp_shot"
+	_, l = screen_palette_lit(&w)
+	testing.expect_value(t, l, Light.Night)
+	w.cut = {}
+	_, l = screen_palette_lit(&w)
+	testing.expect_value(t, l, Light.Day) // her room, latched
 }

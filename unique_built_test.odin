@@ -90,7 +90,7 @@ the_repeat_fault_names_both_slots :: proc(t: ^testing.T) {
 	r := PALETTE_DEFAULT
 	palette_set_kept(&r, lim, .Night)
 	testing.expect(t, palette_repeat_fault(lim, r, 16) != "")
-	changed := palette_unrepeat(&r, lim, 16)
+	changed := palette_unrepeat(&r, lim, 16, .Night)
 	testing.expect_value(t, len(changed), 1)
 	testing.expect_value(t, changed[0], [2]int{1, 1})
 	testing.expect_value(t, r[6], 1)
@@ -240,7 +240,7 @@ a_hosts_palette_is_held_to_every_light :: proc(t: ^testing.T) {
 	testing.expect_value(t, why, "host owl at night, in the handover with the room outside still at sunset (the light outside is latched): eyes.night.palette, with sunset's kept slots set in: slot 4 is EGA 4, which game.limits keeps in slot 6 for the boxes' rule at sunset (its line 3): a palette shows each colour once")
 	seen, _, _ := palette_lit(&a, "eyes", .Night)
 	palette_set_kept(&seen, a.limits, .Night)
-	testing.expect(t, palette_repeat_fault(a.limits, palette_with_kept(seen, a.palettes["yard_sunset"].palette, &a), 16) != "")
+	testing.expect(t, palette_repeat_fault(a.limits, palette_with_kept(seen, a.palettes["yard_sunset"].palette, &a, .Sunset), 16) != "")
 
 	// Two steps behind: the clock at night, the room outside still by day
 	// (she has stood in it since the afternoon). Day's rule is EGA 20.
@@ -252,7 +252,7 @@ a_hosts_palette_is_held_to_every_light :: proc(t: ^testing.T) {
 	testing.expect_value(t, why, "host owl at night, in the handover with the room outside still by day (the light outside is latched): eyes.night.palette, with day's kept slots set in: slot 9 is EGA 20, which game.limits keeps in slot 6 for the boxes' rule by day (its line 3): a palette shows each colour once")
 	seen, _, _ = palette_lit(&a, "eyes", .Night)
 	palette_set_kept(&seen, a.limits, .Night)
-	testing.expect(t, palette_repeat_fault(a.limits, palette_with_kept(seen, a.palettes["yard_day"].palette, &a), 16) != "")
+	testing.expect(t, palette_repeat_fault(a.limits, palette_with_kept(seen, a.palettes["yard_day"].palette, &a, .Day), 16) != "")
 	night[9] = 33
 	add(&a, "eyes.night", night)
 	why, fine = palette_names_check(&w, &a)
@@ -322,7 +322,7 @@ two_moves_take_two_colours :: proc(t: ^testing.T) {
 	p := PALETTE_DEFAULT
 	p[9] = 0
 	palette_set_kept(&p, lim, .Night)
-	moved := palette_unrepeat(&p, lim, 16)
+	moved := palette_unrepeat(&p, lim, 16, .Night)
 	testing.expect_value(t, len(moved), 2)
 	testing.expect_value(t, p[1], 8) // 8 and 9 are as near blue: the lower
 	testing.expect_value(t, p[9], 16) // 8 is taken: 16 and 32 as near black, the lower

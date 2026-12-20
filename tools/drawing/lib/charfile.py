@@ -19,8 +19,9 @@ slots 0-15 is the same as stored. New .char files are written with slot legends 
 Limits (nengine limits.odin): a game's `assets/game.limits` says how many slots its pictures and
 palettes have (`pixel_limit 4`, 5 or 6: 16, 32 or 64) and the bits of colour a slot shows
 (`palette_limit 6`, the only one built). A .palette is read at its game's size (game_limits).
-It may also keep slots for the text boxes (`kept <role> <slot> <EGA>`, or one EGA a light:
-game_kept); a game's palette that does not show them is refused, as the engine refuses it.
+It may also keep slots for the text boxes (`kept <role> <slot> <EGA>`, one EGA a light, or a slot and
+an EGA a light: game_kept); a game's palette that does not show them is refused, as the engine
+refuses it. kept_paint reports what a picture's kept slots show in each light (never a fault).
 No colour twice (20 Dec 2026): a palette shows each EGA colour in one slot only, and two kept
 slots never show one colour in the same light (repeat_fault, read_kept: the engine's words).
 """
@@ -163,61 +164,98 @@ def read_limits(text, path=LIMITS_FILE):
 
 
 def read_kept(text, path=LIMITS_FILE, slots=64):
-    """A game.limits text's kept slots (nengine limits.odin): {role: (slot, {light: EGA}, line)},
-    checked as the engine reads them, with its words: `kept <role> <slot> <EGA>` or `kept <role>
-    <slot> day <EGA> sunset <EGA> night <EGA> sunrise <EGA>`; a slot past `slots` is refused.
-    Raises ValueError `path: line N: what`."""
-    usage = ('a kept line is `kept <role> <slot> <EGA>` or `kept <role> <slot> day <EGA> sunset <EGA> '
-             'night <EGA> sunrise <EGA>`')
-    kept, slot_line = {}, {}
+    """A game.limits text's kept slots (nengine limits.odin): {role: ({light: slot}, {light: EGA}, line)},
+    checked as the engine reads them, with its words: `kept <role> <slot> <EGA>`, `kept <role> <slot>
+    day <EGA> sunset <EGA> night <EGA> sunrise <EGA>`, or a slot for each light as well, `kept <role>
+    day <slot> <EGA> sunset <slot> <EGA> night <slot> <EGA> sunrise <slot> <EGA>`; in one light no two
+    roles share a slot; a slot past `slots` is refused. Raises ValueError `path: line N: what`."""
+    usage = ('a kept line is `kept <role> <slot> <EGA>`, `kept <role> <slot> day <EGA> sunset <EGA> '
+             'night <EGA> sunrise <EGA>` or `kept <role> day <slot> <EGA> sunset <slot> <EGA> night <slot> <EGA> '
+             'sunrise <slot> <EGA>`')
+    kept, slot_line = {}, {l: {} for l in LIGHTS}
     digits = lambda v: bool(v) and all(c in '0123456789' for c in v)
     for n, raw in enumerate(text.splitlines(), 1):
         w = raw.split('#', 1)[0].split()
         if not w or w[0] != 'kept':
             continue
         fail = lambda what: ValueError('%s: line %d: %s' % (path, n, what))
-        if len(w) not in (4, 11):
+        by_light = len(w) > 2 and w[2] in LIGHTS
+        if len(w) not in (4, 11, 14) or (len(w) == 14) != by_light:
             raise fail(usage)
         if w[1] not in KEPT_ROLES:
             raise fail('kept %s: not a role (ink, paper, quiet, rule, caption)' % w[1])
         if w[1] in kept:
             raise fail('kept %s again (first on line %d)' % (w[1], kept[w[1]][2]))
-        if not digits(w[2]) or int(w[2]) > 63:
-            raise fail('kept %s %s: not a slot (0-63)' % (w[1], w[2]))
-        slot = int(w[2])
-        if slot in slot_line:
-            raise fail('kept %s %d: slot %d is kept already (line %d)' % (w[1], slot, slot, slot_line[slot]))
-        ega = {}
-        if len(w) == 4:
-            if not digits(w[3]) or int(w[3]) > 63:
-                raise fail('kept %s: "%s" is not an EGA colour (0-63)' % (w[1], w[3]))
-            ega = {l: int(w[3]) for l in LIGHTS}
-        else:
-            for i in range(3, 11, 2):
+
+        def slot_of(v):
+            if not digits(v) or int(v) > 63:
+                raise fail('kept %s %s: not a slot (0-63)' % (w[1], v))
+            return int(v)
+
+        def ega_of(v):
+            if not digits(v) or int(v) > 63:
+                raise fail('kept %s: "%s" is not an EGA colour (0-63)' % (w[1], v))
+            return int(v)
+        slot, ega = {}, {}
+        if by_light:
+            for i in range(2, 14, 3):
                 if w[i] not in LIGHTS:
                     raise fail('kept %s: "%s" is not a light (day, sunset, night, sunrise); %s' % (w[1], w[i], usage))
                 if w[i] in ega:
                     raise fail('kept %s: %s twice' % (w[1], w[i]))
-                if not digits(w[i + 1]) or int(w[i + 1]) > 63:
-                    raise fail('kept %s: "%s" is not an EGA colour (0-63)' % (w[1], w[i + 1]))
-                ega[w[i]] = int(w[i + 1])
-        slot_line[slot] = n
+                slot[w[i]] = slot_of(w[i + 1])
+                ega[w[i]] = ega_of(w[i + 2])
+        else:
+            slot = dict.fromkeys(LIGHTS, slot_of(w[2]))
+            if len(w) == 4:
+                ega = dict.fromkeys(LIGHTS, ega_of(w[3]))
+            else:
+                for i in range(3, 11, 2):
+                    if w[i] not in LIGHTS:
+                        raise fail('kept %s: "%s" is not a light (day, sunset, night, sunrise); %s' % (w[1], w[i], usage))
+                    if w[i] in ega:
+                        raise fail('kept %s: %s twice' % (w[1], w[i]))
+                    ega[w[i]] = ega_of(w[i + 1])
+        moves = len(set(slot.values())) > 1
+        for l in LIGHTS:
+            if slot[l] in slot_line[l]:
+                if not moves:
+                    raise fail('kept %s %d: slot %d is kept already (line %d)' % (w[1], slot[l], slot[l], slot_line[l][slot[l]]))
+                raise fail('kept %s: slot %d%s is kept already (line %d)' % (w[1], slot[l], light_at(l), slot_line[l][slot[l]]))
+        for l in LIGHTS:
+            slot_line[l][slot[l]] = n
         kept[w[1]] = (slot, ega, n)
     for role, (slot, _, n) in kept.items():
-        if slot >= slots:
-            raise ValueError("%s: line %d: kept %s %d: slot %d is past this game's %d (0-%d)" % (path, n, role, slot, slot, slots, slots - 1))
+        moves = len(set(slot.values())) > 1
+        for l in LIGHTS:
+            if slot[l] >= slots:
+                raise ValueError("%s: line %d: kept %s %d: slot %d%s is past this game's %d (0-%d)"
+                                 % (path, n, role, slot[l], slot[l], light_at(l) if moves else '', slots, slots - 1))
     # No colour twice: two kept slots never show one colour in the same light (said on the later line).
     for ra in KEPT_ROLES:
         for rb in KEPT_ROLES:
             if ra not in kept or rb not in kept or kept[rb][2] <= kept[ra][2]:
                 continue
-            (_, ea, la), (sb, eb, lb) = kept[ra], kept[rb]
+            (sa, ea, la), (sb, eb, lb) = kept[ra], kept[rb]
             for l in LIGHTS:
                 if ea[l] == eb[l]:
-                    varies = len(set(ea.values())) > 1 or len(set(eb.values())) > 1
+                    varies = any(len(set(d.values())) > 1 for d in (ea, eb, sa, sb))
                     raise ValueError("%s: line %d: kept %s %d: EGA %d%s is the %s's too (line %d): a palette shows each colour once"
-                                     % (path, lb, rb, sb, eb[l], light_at(l) if varies else '', ra, la))
+                                     % (path, lb, rb, sb[l], eb[l], light_at(l) if varies else '', ra, la))
     return kept
+
+
+def kept_moves(kept):
+    """Whether some kept role takes a slot of its own in each light (nengine kept_moves)."""
+    return any(len(set(s.values())) > 1 for s, _, _ in kept.values())
+
+
+def set_kept(nums, kept, light):
+    """Palette numbers `nums` with light `light`'s kept colours set in their slots (nengine palette_set_kept)."""
+    q = list(nums)
+    for s, e, _ in kept.values():
+        q[s[light]] = e[light]
+    return q
 
 
 def light_at(light):
@@ -231,22 +269,38 @@ def repeat_fault(nums, kept=None, lines=None, light=None):
     other is a kept slot (`kept`: game_kept) the fault names its role, and the light when the kept
     slot varies (`light`, else every light it shows that colour in). `lines` gives each slot's line."""
     kept = kept or {}
-    role_of = lambda slot: next((r for r in KEPT_ROLES if r in kept and kept[r][0] == slot), None)
+
+    def role_of(slot, x):
+        # With a light, the role kept in the slot then; without, one whose slot is the same in every
+        # light, or one that moves, where the slot is its own and shows its colour `x` in some light.
+        for r in KEPT_ROLES:
+            if r not in kept:
+                continue
+            s, e, _ = kept[r]
+            if light:
+                if s[light] == slot:
+                    return r
+            elif len(set(s.values())) == 1:
+                if s['day'] == slot:
+                    return r
+            elif any(s[l] == slot and e[l] == x for l in LIGHTS):
+                return r
+        return None
     line_of = lambda slot: lines[slot] if lines and slot < len(lines) and lines[slot] else 0
     for j in range(1, len(nums)):
         for i in range(j):
             x = nums[j] & 63
             if nums[i] & 63 != x:
                 continue
-            change, other, role = j, i, role_of(i)
-            if role_of(j) and not role:
-                change, other, role = i, j, role_of(j)
+            change, other, role = j, i, role_of(i, x)
+            if role_of(j, x) and not role:
+                change, other, role = i, j, role_of(j, x)
             at = 'line %d: ' % line_of(change) if line_of(change) else ''
             if role:
-                _, ega, n = kept[role]
+                slot, ega, n = kept[role]
                 when = ''
-                if len(set(ega.values())) > 1:
-                    when = light_at(light) if light else ' and'.join(light_at(l) for l in LIGHTS if ega[l] == x)
+                if len(set(ega.values())) > 1 or len(set(slot.values())) > 1:
+                    when = light_at(light) if light else ' and'.join(light_at(l) for l in LIGHTS if ega[l] == x and slot[l] == other)
                 return ("%sslot %d is EGA %d, which game.limits keeps in slot %d for the boxes' %s%s (its line %d): "
                         "a palette shows each colour once" % (at, change, x, other, role, when, n))
             first = ' (line %d)' % line_of(other) if line_of(other) else ''
@@ -266,7 +320,7 @@ def game_kept(path, game=None):
 
 def kept_lights(nums, kept):
     """The lights whose kept colours the palette numbers `nums` show (nengine kept_lights)."""
-    return [l for l in LIGHTS if all(nums[s] == e[l] for s, e, _ in kept.values())]
+    return [l for l in LIGHTS if all(nums[s[l]] == e[l] for s, e, _ in kept.values())]
 
 
 def kept_fault(nums, kept, lines=None, light=None):
@@ -276,22 +330,35 @@ def kept_fault(nums, kept, lines=None, light=None):
         return ''
     at = lambda s: 'line %d: ' % lines[s] if lines and lines[s] else ''
     order = [r for r in KEPT_ROLES if r in kept]
+    moving = lambda r: len(set(kept[r][0].values())) > 1
     for r in order:
-        s, e, n = kept[r]
-        if len(set(e.values())) == 1 and nums[s] != e['day']:
+        sl, e, n = kept[r]
+        s = sl['day']
+        if len(set(e.values())) == 1 and not moving(r) and nums[s] != e['day']:
             return '%sslot %d is EGA %d; game.limits keeps slot %d for the boxes\' %s as EGA %d (its line %d)' % (at(s), s, nums[s], s, r, e['day'], n)
-    varying = [r for r in order if len(set(kept[r][1].values())) > 1]
+    varying = [r for r in order if len(set(kept[r][1].values())) > 1 or moving(r)]
     if light:
         for r in varying:
-            s, e, n = kept[r]
+            sl, e, n = kept[r]
+            s = sl[light]
             if nums[s] != e[light]:
                 return '%sslot %d is EGA %d; game.limits keeps slot %d for the boxes\' %s as EGA %d at %s (its line %d)' % (at(s), s, nums[s], s, r, e[light], light, n)
         return ''
     if kept_lights(nums, kept):
         return ''
-    said = ', '.join('slot %d (%s) is EGA %d' % (kept[r][0], r, nums[kept[r][0]]) for r in varying)
-    sets = '; '.join(l + ''.join(' %d' % kept[r][1][l] for r in varying) for l in LIGHTS)
-    return "%s%s: game.limits keeps them as one light's set (%s)" % (at(kept[varying[0]][0]), said, sets)
+
+    def said(r):
+        sl = kept[r][0]
+        if not moving(r):
+            return 'slot %d (%s) is EGA %d' % (sl['day'], r, nums[sl['day']])
+        slots = list(dict.fromkeys(sl[l] for l in LIGHTS))
+        return 'slots %s (%s) are EGA %s' % (', '.join(str(x) for x in slots), r, ', '.join(str(nums[x]) for x in slots))
+
+    def one(r, l):
+        sl, e, _ = kept[r]
+        return ' %d=%d' % (sl[l], e[l]) if moving(r) else ' %d' % e[l]
+    sets = '; '.join(l + ''.join(one(r, l) for r in varying) for l in LIGHTS)
+    return "%s%s: game.limits keeps them as one light's set (%s)" % (at(kept[varying[0]][0]['day']), ', '.join(said(r) for r in varying), sets)
 
 
 LIGHT_SUFFIX = {'day': '', 'sunset': '.sunset', 'night': '.night', 'sunrise': '.sunrise'}
@@ -345,22 +412,25 @@ def _lights_showing(own, painted):
     return out
 
 
-def _lights_words(ls):
-    return ls[0] if len(ls) == 1 else '%s and %s' % (', '.join(ls[:-1]), ls[-1])
+def _at_lights_words(ls):
+    """'in every light', or 'by day and at sunrise' (nengine nart at_lights_words)."""
+    if list(ls) == list(LIGHTS):
+        return 'in every light'
+    words = [light_at(l)[1:] for l in LIGHTS if l in ls]
+    return words[0] if len(words) == 1 else '%s and %s' % (', '.join(words[:-1]), words[-1])
 
 
 def kept_paint(path, game=None):
-    """Which of a picture's pixels paint in a slot its game keeps for the boxes, in the words of
-    `nart palette check --kept` (nengine tools/nart/palettes.odin, kept_paint_lines). A kept slot is
-    paint too: a picture shown in one light may use that light's colour; a picture shown in lights
-    where the slot differs may not, and nor may a character (seen in every light). -> (lines, ok)."""
+    """A report, never a fault, of the slots a picture paints that its game keeps for the boxes in some
+    light, and what each shows in the lights the picture is shown in: a kept colour, which may change
+    with the light, or the palette's own where the slot is not kept. The words of `nart palette check
+    --kept` (nengine tools/nart/palettes.odin, kept_paint_lines). -> (lines, True)."""
     kept = game_kept(path, game)
     if not kept:
         return ['%s: ok, its game keeps no slots' % path], True
     counts = _slot_counts(path)
-    is_char = path.endswith('.char')
     shown = list(LIGHTS)
-    if not is_char:
+    if not path.endswith('.char'):
         name, own = os.path.basename(path)[:-len('.sprite')], 'day'
         for l in LIGHTS[1:]:
             if name.endswith(LIGHT_SUFFIX[l]):
@@ -368,30 +438,38 @@ def kept_paint(path, game=None):
         d = os.path.dirname(path) or '.'
         painted = {l for l in LIGHTS if os.path.exists(os.path.join(d, name + LIGHT_SUFFIX[l] + '.sprite'))} | {own}
         shown = _lights_showing(own, painted)
-    lines, ok = [], True
-    for role in KEPT_ROLES:
-        if role not in kept:
-            continue
-        slot, ega, _ = kept[role]
-        n = counts[slot] if slot < len(counts) else 0
+    lines = []
+    for slot, n in enumerate(counts):
         if not n:
             continue
-        varies = len(set(ega.values())) > 1
-        words = ('EGA %d by day, %d at sunset, %d at night, %d at sunrise' % tuple(ega[l] for l in LIGHTS)
-                 if varies else 'EGA %d in every light' % ega['day'])
-        say = '%s: paints %d px in slot %d, kept for the %s (%s)' % (path, n, slot, role, words)
-        if not varies:
-            lines.append(say + ': note, the same on every screen')
-        elif is_char:
-            lines.append(say + ', and a character is seen in every light: paint it in a slot that is not kept')
-            ok = False
-        elif len({ega[l] for l in shown}) > 1:
-            lines.append(say + ', and it is shown at %s, where the slot is not one colour: give each light its own'
-                         ' painting (<name>.<light>.sprite), or paint in a slot that is not kept' % _lights_words(shown))
-            ok = False
+        groups, somewhere = [], False  # [(role or None, EGA, [lights])]
+        for l in LIGHTS:
+            role = next((r for r in KEPT_ROLES if r in kept and kept[r][0][l] == slot), None)
+            somewhere = somewhere or role is not None
+            if l not in shown:
+                continue
+            here = (role, kept[role][1][l] if role else 0)
+            for g in groups:
+                if tuple(g[:2]) == here:
+                    g[2].append(l)
+                    break
+            else:
+                groups.append([here[0], here[1], [l]])
+        if not somewhere or not groups or (len(groups) == 1 and groups[0][0] is None):
+            continue
+        said = '; '.join("its palette's own colour %s" % _at_lights_words(g[2]) if g[0] is None
+                         else "the %s's EGA %d %s" % (g[0], g[1], _at_lights_words(g[2])) for g in groups)
+        # Only what game.limits says: two kept colours in the slot change it for certain (each light's is
+        # set into every palette it shows); where the slot is the palette's own, the palette decides.
+        colours = {g[1] for g in groups if g[0] is not None}
+        if len(colours) > 1:
+            tail = 'it changes colour with the light'
+        elif any(g[0] is None for g in groups):
+            tail = 'kept there only; elsewhere its palette decides'
         else:
-            lines.append(say + ': note, shown only at %s, where it is EGA %d' % (_lights_words(shown), ega[shown[0]]))
-    return lines or ['%s: ok, paints in no kept slot' % path], ok
+            tail = 'the same wherever it is shown'
+        lines.append('%s: paints %d px in slot %d: %s: %s' % (path, n, slot, said, tail))
+    return lines or ['%s: ok, paints in no kept slot' % path], True
 
 
 def game_limits(path, game=None):
@@ -493,9 +571,7 @@ def base_fault(nums, kept, lines=None, file='', lights=LIGHTS):
     """A base palette (nengine palette_base_fault): the first light whose kept colours, set in, make
     `nums` show a colour twice -> ("<file>, with <light>'s kept slots set in: <fault>", light); ('', None)."""
     for l in lights:
-        q = list(nums)
-        for s, e, _ in kept.values():
-            q[s] = e[l]
+        q = set_kept(nums, kept, l)
         fault = repeat_fault(q, kept, lines, l)
         if fault:
             return "%s, with %s's kept slots set in: %s" % (file, l, fault), l
@@ -737,8 +813,9 @@ def _check_limits():
         open(os.path.join(d, 'assets', LIMITS_FILE), 'w').write(
             'pixel_limit 5\npalette_limit 6\nkept ink 0 0\nkept paper 15 55\n'
             'kept rule 6 day 20 sunset 4 night 1 sunrise 20\n')
-        assert game_kept(pal) == {'ink': (0, dict.fromkeys(LIGHTS, 0), 3), 'paper': (15, dict.fromkeys(LIGHTS, 55), 4),
-                                  'rule': (6, {'day': 20, 'sunset': 4, 'night': 1, 'sunrise': 20}, 5)}
+        every = lambda v: dict.fromkeys(LIGHTS, v)
+        assert game_kept(pal) == {'ink': (every(0), every(0), 3), 'paper': (every(15), every(55), 4),
+                                  'rule': (every(6), {'day': 20, 'sunset': 4, 'night': 1, 'sunrise': 20}, 5)}
         try:
             read_palette(pal)
             raise AssertionError('a palette without the kept slots read')
@@ -787,41 +864,74 @@ def _check_limits():
             raise AssertionError('a default that repeats at sunset read')
         except ValueError as e:
             assert str(e) == pal + ": the default under a close-up, a card or a cut shot at sunset: wide.palette, with sunset's kept slots set in: line 6: slot 4 is EGA 4, which game.limits keeps in slot 6 for the boxes' rule at sunset (its line 6): a palette shows each colour once", str(e)
-        assert base_fault([0, 9, 2, 3, 12, 5, 20, 7], {'rule': (6, {'day': 20, 'sunset': 4, 'night': 1, 'sunrise': 20}, 3)}) == ('', None)
+        assert base_fault([0, 9, 2, 3, 12, 5, 20, 7], {'rule': (every(6), {'day': 20, 'sunset': 4, 'night': 1, 'sunrise': 20}, 3)}) == ('', None)
         open(os.path.join(d, 'assets', LIMITS_FILE), 'w').write(
             'pixel_limit 5\npalette_limit 6\nkept ink 0 0\nkept paper 15 55\nkept rule 6 day 20 sunset 4 night 1 sunrise 20\n')
         open(pal, 'w').write(text)
-        # A kept slot is paint too (nart palette check --kept, the same words).
+        # A kept slot is paint too (nart palette check --kept, the same words): a report, never a fault.
         sp = os.path.join(d, 'assets', 'sprites')
         os.makedirs(sp, exist_ok=True)
         sign = os.path.join(sp, 'sign.sprite')
         write_sprite(sign, 'sign', 2, 1, [['KR']], {'K': SLOTS[0], 'R': SLOTS[6]})
         lines, ok = kept_paint(sign)
-        assert not ok and lines == [
-            sign + ': paints 1 px in slot 0, kept for the ink (EGA 0 in every light): note, the same on every screen',
-            sign + ': paints 1 px in slot 6, kept for the rule (EGA 20 by day, 4 at sunset, 1 at night, 20 at sunrise), and it'
-            ' is shown at day, sunset, night and sunrise, where the slot is not one colour: give each light its own painting'
-            ' (<name>.<light>.sprite), or paint in a slot that is not kept'], lines
+        assert ok and lines == [
+            sign + ": paints 1 px in slot 0: the ink's EGA 0 in every light: the same wherever it is shown",
+            sign + ": paints 1 px in slot 6: the rule's EGA 20 by day and at sunrise; the rule's EGA 4 at sunset; the rule's"
+            " EGA 1 at night: it changes colour with the light"], lines
         night = os.path.join(sp, 'sign.night.sprite')
         write_sprite(night, 'sign.night', 1, 1, [['R']], {'R': SLOTS[6]})
-        assert kept_paint(night) == ([night + ': paints 1 px in slot 6, kept for the rule (EGA 20 by day, 4 at sunset, 1 at'
-                                      ' night, 20 at sunrise): note, shown only at night, where it is EGA 1'], True)
+        assert kept_paint(night) == ([night + ": paints 1 px in slot 6: the rule's EGA 1 at night: the same wherever it is shown"], True)
         sunset = os.path.join(sp, 'sign.sunset.sprite')
         write_sprite(sunset, 'sign.sunset', 1, 1, [['R']], {'R': SLOTS[6]})
-        assert kept_paint(sign)[1] and kept_paint(sign)[0][1].endswith('note, shown only at day, where it is EGA 20')
-        lines, ok = kept_paint(sunset)  # sunrise borrows it, and sunrise's rule is 20, not 4
-        assert not ok and 'shown at sunset and sunrise, where the slot is not one colour' in lines[0], lines
-        write_sprite(os.path.join(sp, 'sign.sunrise.sprite'), 'sign.sunrise', 1, 1, [['R']], {'R': SLOTS[6]})
-        assert kept_paint(sunset)[1] and kept_paint(sunset)[0][0].endswith('note, shown only at sunset, where it is EGA 4')
+        assert kept_paint(sign)[0][1].endswith("slot 6: the rule's EGA 20 by day: the same wherever it is shown")
+        assert kept_paint(sunset)[0][0].endswith("slot 6: the rule's EGA 4 at sunset; the rule's EGA 20 at sunrise: it changes colour with the light"), kept_paint(sunset)
         teller = os.path.join(d, 'assets', 'characters', 'teller.char')
         os.makedirs(os.path.dirname(teller), exist_ok=True)
         write_char(teller, 'teller', 1, 1, {'stand': ['R']}, {'R': SLOTS[6]})
-        assert kept_paint(teller) == ([teller + ': paints 1 px in slot 6, kept for the rule (EGA 20 by day, 4 at sunset, 1'
-                                       ' at night, 20 at sunrise), and a character is seen in every light: paint it in a'
-                                       ' slot that is not kept'], False)
+        assert kept_paint(teller) == ([teller + ": paints 1 px in slot 6: the rule's EGA 20 by day and at sunrise; the rule's"
+                                       " EGA 4 at sunset; the rule's EGA 1 at night: it changes colour with the light"], True)
         plain = os.path.join(sp, 'plain.sprite')
         write_sprite(plain, 'plain', 1, 1, [['B']], {'B': SLOTS[1]})
         assert kept_paint(plain) == ([plain + ': ok, paints in no kept slot'], True)
+        # Kept slots that move with the light: read, set in, checked and reported as the engine does.
+        moving = ('pixel_limit 5\npalette_limit 6\nkept ink 0 0\nkept quiet 8 56\nkept paper 10 55\n'
+                  'kept rule day 6 20 sunset 4 4 night 1 1 sunrise 6 20\n'
+                  'kept caption day 14 62 sunset 14 46 night 11 59 sunrise 14 62\n')
+        open(os.path.join(d, 'assets', LIMITS_FILE), 'w').write(moving)
+        k = game_kept(pal)
+        assert k['rule'] == ({'day': 6, 'sunset': 4, 'night': 1, 'sunrise': 6}, {'day': 20, 'sunset': 4, 'night': 1, 'sunrise': 20}, 6)
+        assert kept_moves(k) and not kept_moves({'ink': (every(0), every(0), 1)})
+        dflt = list(CARD[:16])
+        dflt[10] = 55
+        assert kept_lights(dflt, k) == ['day', 'night', 'sunrise']
+        assert set_kept(dflt, k, 'sunset')[4] == 4 and set_kept(dflt, k, 'sunset')[14] == 46 and set_kept(dflt, k, 'sunset')[6] == 20
+        assert kept_fault(dflt, k, light='sunset') == "slot 14 is EGA 62; game.limits keeps slot 14 for the boxes' caption as EGA 46 at sunset (its line 7)"
+        q = list(dflt)
+        q[6], q[1] = 28, 9
+        assert kept_fault(q, k) == ("slots 6, 4, 1 (rule) are EGA 28, 4, 9, slots 14, 11 (caption) are EGA 62, 59: game.limits keeps them"
+                                    " as one light's set (day 6=20 14=62; sunset 4=4 14=46; night 1=1 11=59; sunrise 6=20 14=62)"), kept_fault(q, k)
+        assert base_fault(dflt, k) == ('', None)
+        q = list(dflt)
+        q[9] = 46
+        assert base_fault(q, k, file='default.palette') == ("default.palette, with sunset's kept slots set in: slot 9 is EGA 46, which"
+                                                           " game.limits keeps in slot 14 for the boxes' caption at sunset (its line 7): a palette shows each colour once", 'sunset')
+        q = list(dflt)
+        q[9] = 20
+        assert repeat_fault(q, k) == "slot 9 is EGA 20, which game.limits keeps in slot 6 for the boxes' rule by day and at sunrise (its line 6): a palette shows each colour once"
+        q = list(dflt)
+        q[4], q[9] = 9, 9
+        assert repeat_fault(q, k) == 'slot 9 is EGA 9, as slot 4 is: a palette shows each colour once'
+        assert repeat_fault(q, k, light='sunset') == "slot 9 is EGA 9, which game.limits keeps in slot 4 for the boxes' rule at sunset (its line 6): a palette shows each colour once"
+        fair = os.path.join(d, 'assets', 'characters', 'fair.char')
+        write_char(fair, 'fair', 1, 1, {'stand': ['Y']}, {'Y': SLOTS[14]})
+        assert kept_paint(fair) == ([fair + ": paints 1 px in slot 14: the caption's EGA 62 by day and at sunrise; the caption's EGA 46"
+                                     " at sunset; its palette's own colour at night: it changes colour with the light"], True)
+        air = os.path.join(d, 'assets', 'characters', 'air.char')
+        write_char(air, 'air', 1, 1, {'stand': ['R']}, {'R': SLOTS[4]})
+        assert kept_paint(air) == ([air + ": paints 1 px in slot 4: its palette's own colour by day, at night and at sunrise; the"
+                                    " rule's EGA 4 at sunset: kept there only; elsewhere its palette decides"], True), kept_paint(air)
+        open(os.path.join(d, 'assets', LIMITS_FILE), 'w').write(
+            'pixel_limit 5\npalette_limit 6\nkept ink 0 0\nkept paper 15 55\nkept rule 6 day 20 sunset 4 night 1 sunrise 20\n')
         for text, want in [('kept ink 0 0\nkept ink 1 0', 'line 2: kept ink again (first on line 1)'),
                            ('kept ink 0 0\nkept paper 0 55', 'line 2: kept paper 0: slot 0 is kept already (line 1)'),
                            ('kept face 3 60', 'line 1: kept face: not a role (ink, paper, quiet, rule, caption)'),
@@ -830,7 +940,11 @@ def _check_limits():
                            ('kept paper 15 64', 'line 1: kept paper: "64" is not an EGA colour (0-63)'),
                            ('kept rule 6 day 20 sunset 4 night 1 sunrise 20\nkept caption 14 1',
                             "line 2: kept caption 14: EGA 1 at night is the rule's too (line 1): a palette shows each colour once"),
-                           ('kept ink 0 0\nkept paper 15 0', "line 2: kept paper 15: EGA 0 is the ink's too (line 1): a palette shows each colour once")]:
+                           ('kept ink 0 0\nkept paper 15 0', "line 2: kept paper 15: EGA 0 is the ink's too (line 1): a palette shows each colour once"),
+                           ('kept ink 0 0\nkept rule day 6 20 sunset 4 4 night 0 1 sunrise 6 20', 'line 2: kept rule: slot 0 at night is kept already (line 1)'),
+                           ('kept rule day 6 20 sunset 16 4 night 1 1 sunrise 6 20', "line 1: kept rule 16: slot 16 at sunset is past this game's 16 (0-15)"),
+                           ('kept rule day 6 20 sunset 4 4 night 1 1', 'line 1: a kept line is'),
+                           ('kept rule day 6 20 sunset 4 4 night 1 1 day 6 20', 'line 1: kept rule: day twice')]:
             try:
                 read_kept(text, slots=16)
                 raise AssertionError(text)

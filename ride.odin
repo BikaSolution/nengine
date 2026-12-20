@@ -564,12 +564,12 @@ draw_ride_canvas :: proc(w: ^World) {
 	// A host with a palette of its own, half way over: its pixels, the ones
 	// the dither above just drew, are shown in its palette and the rest in
 	// her room's (screen_palette_rule gives hers until the handover is done).
-	if seen, _, has := host_palette(w.assets, h, ride_seen_glance(w), light_now(w)); has && shown > 0 && handover < 1 {
+	if first, second, light, blend := ride_blend_pair(w); blend {
 		rl.EndTextureMode()
 		screen_blend_begin()
 		band_h := room_height(&w.scenes[w.ride.cam_room])
 		draw_mapped(ride_view_tex, ride_mask_map(), shown, band_h)
-		screen_blend_end(screen_palette_now(w), seen, w.assets)
+		screen_blend_end(first, second, w.assets, light)
 		rl.BeginTextureMode(target)
 	}
 	// A tilted camera spills the room into the band under the picture, and a
@@ -579,6 +579,24 @@ draw_ride_canvas :: proc(w: ^World) {
 	draw_ui(w)
 	if w.overlay.draw != nil do w.overlay.draw(w)
 	draw_announcement(w) // one marked in_ride, over the host's view
+}
+
+// The two palettes a ride's frame shows by the mask while a host with a
+// palette of its own comes in, and the light the boxes are drawn in: the
+// screen's (her room, in the light it is drawn in, latched outdoors), the
+// host's file for the clock's light, and the light the first was built
+// for. screen_blend_end sets the first's kept slots of that light into the
+// second (palette_with_kept), so a box shows one colour on both sides.
+// `blend` is false when no host pixel shows this frame, or the handover is
+// done.
+ride_blend_pair :: proc(w: ^World) -> (first, second: Palette, light: Light, blend: bool) {
+	if !riding(w) || w.ride.host < 0 || w.ride.host >= len(w.hosts) do return
+	handover := ride_handover(w)
+	if ride_shown(handover) <= 0 || handover >= 1 do return
+	seen, _, has := host_palette(w.assets, ride_host(w), ride_seen_glance(w), light_now(w))
+	if !has do return
+	first, light = screen_palette_built(w)
+	return first, seen, light, true
 }
 
 // The blend mask's mark for a host's view: every slot to slot 4, whose key's

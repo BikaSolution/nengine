@@ -114,13 +114,15 @@ Comic :: struct {
 // for names and the rule inside a box; quiet for stage directions, keys and
 // what cannot be picked, whose line is quiet too. The portrait sits on the
 // paper. False, and the default theme, when the game does not keep all five
-// roles.
+// roles. `light`: the light whose slots to draw in, for a game whose kept
+// slots move with the light (set_look_kept does that each frame).
 //
 //     ne.set_look(.Comic, ne.comic_kept(assets.limits) or_else ne.COMIC_PARCHMENT)
-comic_kept :: proc(l: Limits) -> (c: Comic, ok: bool) {
+//     ne.set_look_kept(assets.limits, ne.COMIC_PARCHMENT) // the same, slots by the light
+comic_kept :: proc(l: Limits, light := Light.Day) -> (c: Comic, ok: bool) {
 	if l.kept_named != {.Ink, .Paper, .Quiet, .Rule, .Caption} do return COMIC_BEGA, false
-	ink, paper, quiet := kept_key(l, .Ink), kept_key(l, .Paper), kept_key(l, .Quiet)
-	rule, caption := kept_key(l, .Rule), kept_key(l, .Caption)
+	ink, paper, quiet := kept_key(l, .Ink, light), kept_key(l, .Paper, light), kept_key(l, .Quiet, light)
+	rule, caption := kept_key(l, .Rule, light), kept_key(l, .Caption, light)
 	on := Surface{paper = {a = paper, b = paper}, ink = ink, name = rule, aside = quiet, faded = quiet, rule = rule}
 	plain := on
 	plain.rule = {}
@@ -134,12 +136,27 @@ comic_kept :: proc(l: Limits) -> (c: Comic, ok: bool) {
 	}, true
 }
 
-// The key of the slot kept for `role` (limits.odin): what to draw in, for a
-// game's own pages (a notebook, a score) to match the boxes. Black when the
-// game keeps none for it.
-kept_key :: proc(l: Limits, role: Kept_Role) -> rl.Color {
+// The key of the slot kept for `role` (limits.odin) in `light`: what to
+// draw in, for a game's own pages (a notebook, a score) to match the boxes.
+// Black when the game keeps none for it. A game whose kept slots move with
+// the light gives the light the screen's palette is for (kept_light_now).
+kept_key :: proc(l: Limits, role: Kept_Role, light := Light.Day) -> rl.Color {
 	if role not_in l.kept_named do return slot_key(0)
-	return slot_key(l.kept[role].slot)
+	return slot_key(l.kept[role].slot[light])
+}
+
+// The light the boxes are drawn in now: the light the screen's palette was
+// built for (screen_palette_built: after a ride's handover the clock's, in a
+// peep the light its palette was given, else the room's), never a light
+// guessed from its colours, since one palette may hold several lights'
+// sets. Only a palette that does not hold that light's set (a cut's own,
+// held to no light) falls back to the light whose set it shows
+// (kept_light_of). The boxes take that light's slots (set_look_kept), and a
+// game's own pages its keys (kept_key).
+kept_light_now :: proc(w: ^World) -> Light {
+	if w.assets == nil || w.assets.limits.kept_named == {} do return w.light
+	p, built := screen_palette_built(w)
+	return kept_light_of(w.assets.limits, p, built)
 }
 
 // bEGA, by name, for the themes below (palette.odin's BEGA is a variable).
@@ -246,6 +263,7 @@ COMIC_PARCHMENT_LIT :: [Light]Comic {
 @(private) the_comic: Comic = COMIC_BEGA
 @(private) the_comics: [Light]Comic // set_look_lit's, one for each light
 @(private) comic_lit: bool
+@(private) comic_by_kept: bool // set_look_kept's: comic_kept, in the slots of the screen's light
 
 // Which look the engine draws in, and in the comic, which theme. Once, at
 // startup; a tool never calls it and keeps the boxes.
@@ -253,6 +271,18 @@ set_look :: proc(look: Look, comic := COMIC_BEGA) {
 	the_look = look
 	the_comic = comic
 	comic_lit = false
+	comic_by_kept = false
+}
+
+// The comic in the game's kept slots (comic_kept), drawn each frame in the
+// slots of the light whose kept set the screen's palette shows
+// (kept_light_now): a game whose kept slots move with the light needs it, so
+// the boxes are in the slots the palette on screen keeps. `otherwise` when
+// the game does not keep all five roles. Once the assets are loaded.
+set_look_kept :: proc(limits: Limits, otherwise := COMIC_BEGA) {
+	c, ok := comic_kept(limits)
+	set_look(.Comic, c if ok else otherwise)
+	comic_by_kept = ok
 }
 
 // The same, with a theme for each light: the comic is drawn in the one for
@@ -263,12 +293,18 @@ set_look_lit :: proc(look: Look, by_light: [Light]Comic) {
 	the_comics = by_light
 	the_comic = by_light[.Day]
 	comic_lit = true
+	comic_by_kept = false
 }
 
 // The theme for the light she sees now, once a frame before anything is
-// drawn. Nothing, for a game with one theme.
+// drawn. Nothing, for a game with one theme. In the kept slots
+// (set_look_kept), the slots of the light the screen's palette keeps.
 @(private)
 comic_follow_light :: proc(w: ^World) {
+	if comic_by_kept && w.assets != nil {
+		the_comic, _ = comic_kept(w.assets.limits, kept_light_now(w))
+		return
+	}
 	if comic_lit do the_comic = the_comics[w.light]
 }
 

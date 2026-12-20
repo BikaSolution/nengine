@@ -392,12 +392,28 @@ words, the quiet voice and what cannot be picked in dark grey, names and the
 rule in the rule slot, captions, picked rows and title tabs in the caption
 slot, the portrait on cream; a row or button that cannot be picked is
 outlined in its faded ink (`Comic.faded_lines`), and a card is cream on
-black (`card_ground`, `card_ink`). The theme is one for every light: the
-palette moves the rule and caption with the light. `kept_key(limits, role)`
-is a role's slot for a game's own pages (a notebook, a score page).
+black (`card_ground`, `card_ink`). Where every role keeps one slot, the
+theme is one for every light: the palette moves the rule and caption colours
+with the light. Where a role takes a slot for each light (Palettes, "Kept
+slots"), `comic_kept(limits, light)` is that light's, and
+`set_look_kept(limits, otherwise)` makes the comic follow the palette on
+screen: each frame it takes the light the screen's palette was built for
+(`kept_light_now`, from `screen_palette_built`): her room's latched light;
+during a ride's handover her room's, once it is done the clock's (the
+light the host's file was found for); a peep's far room's; the light in a
+close-up's, cut's or overlay's palette name, else her room's; a game's own
+rule's, the light it says (below). Only where that palette does not hold that
+light's set does it take the first light it does (`kept_light_of`): where
+roles move with the light a palette often holds several lights' sets at
+once (the card's own, with the paper in a slot of its own, can hold
+three), so its colours cannot say which. `!palette` says it (`boxes:
+night's slots`), and the title's line too. `otherwise` is the theme while a
+role is missing. `kept_key(limits, role, light)` is a role's slot in a light,
+for a game's own pages (a notebook, a score page): pass `kept_light_now(w)`.
 
 ```odin
 if c, ok := ne.comic_kept(assets.limits); ok do ne.set_look(.Comic, c)
+ne.set_look_kept(assets.limits, ne.COMIC_PARCHMENT) // roles that move with the light
 ```
 
 **A theme for each light**: `set_look_lit(.Comic, by_light)` instead of
@@ -1749,11 +1765,14 @@ retires it; the engine's own two are effects, exempt as a fade is (below).
 **Two palettes on one screen.** A ride's handover and a title's dusk show two
 views at once, each in its own palette. `screen_blend_begin()` opens a mask
 the canvas's size; what is drawn into it until `screen_blend_end(first,
-second, assets)` marks pixels as the second's, and the next pass shows those
+second, assets, light)` marks pixels as the second's, and the next pass shows those
 through `second` and the rest through `first`, for one frame. Each pixel is
 wholly one palette or the other, so the screen is a dither of the two, as the
 dissolve between the views already is. The second palette's kept slots are
-the first's (`palette_with_kept`), so the boxes never flicker between them:
+the first's (`palette_with_kept`), taken where roles move with the light
+at the light the first was built for (`kept_light_of` given it: another
+light only where the first does not hold that light's set), so the boxes never
+flicker between them:
 **a handover's boxes stay steady only when the game keeps slots**. Without
 `kept` lines the title does not blend at all and cuts to its second palette
 half way, as before; a ride does blend, and the boxes over it may change.
@@ -1781,17 +1800,21 @@ light (nart) or offers its choices. Beyond these two only the scene file,
 `palette_names_check` and the audit's list of lights read `Scene.palettes`.
 
 **A game wraps the rule** by handling its own case and handing the rest on.
-`say`, when it is not nil, is told where the palette came from, for
-`!palette`; it is nil every frame of play, so nothing is written then:
+It returns the palette and the light that palette was built for, the light
+whose kept slots the boxes take (`kept_light_now`); for the screens it hands
+on, `screen_palette_lit` says theirs (her room's latched light, a finished
+ride's clock light, a peep's far room's), so wrapping loses nothing. `say`,
+when it is not nil, is told where the palette came from, for `!palette`; it
+is nil every frame of play, so nothing is written then:
 
 ```odin
-w.screen_palette = proc(w: ^ne.World, say: ^strings.Builder) -> ne.Palette {
+w.screen_palette = proc(w: ^ne.World, say: ^strings.Builder) -> (ne.Palette, ne.Light) {
     if in_the_cellar(w) {
         if say != nil do strings.write_string(say, "the cellar")
         p, _ := ne.palette_named(w.assets, "cellar_dark")
-        return p
+        return p, .Night
     }
-    return ne.screen_palette_rule(w, say)
+    return ne.screen_palette_lit(w, say)
 }
 ```
 
@@ -1806,24 +1829,39 @@ w.overlay = ne.Overlay{draw = draw_notebook, palette = "notebook"}
 
 A game may keep slots for its text boxes, so that a palette can move every
 other slot and the boxes still read. `kept` lines in `game.limits` name a
-role, a slot and its EGA colour, one for every light or one a light:
+role, a slot and its EGA colour, in one of three forms: one slot and one
+colour for every light; one slot and a colour a light; or, when the third
+word is a light, a slot and a colour for each light:
 
 ```text
 kept ink     0  0
 kept paper   3  55
 kept quiet   8  56
 kept rule    5  day 20 sunset 4 night 1 sunrise 20
-kept caption 14 day 62 sunset 46 night 59 sunrise 62
+kept caption day 14 62 sunset 14 46 night 11 59 sunrise 14 62
 ```
 
 The slots here are an example. Which a game keeps is its own choice: the
 ones its pictures paint least (a kept slot shows the boxes' colour in every
-palette), never one a clue's colour is pinned to.
+palette), never one a clue's colour is pinned to. The third form lets the
+boxes take colours the pictures already use: each light keeps the role in
+whichever slot holds its colour there, so a box's rule can be a slot the
+cast's skin or a sky paints, and no slot is spent on the boxes alone. In one
+light no two roles share a slot (the later line is refused: `kept caption:
+slot 1 at night is kept already (line 4)`); across lights they may, and a
+slot one light keeps is an ordinary slot in another.
 
 - **Every palette the game loads must show them** (`palette_kept_fault`):
-  a slot the same in every light must be that colour; the slots that change
-  with the light must be one light's set. A palette that does not is refused
-  at load with its line and the kept line's.
+  a slot the same in every light must be that colour; the slots and colours
+  that change with the light must be one light's set. A palette that does
+  not is refused at load with its line and the kept line's.
+- **Every reader takes its light's slot**: `palette_set_kept`, the comic
+  (`comic_kept(limits, light)`, `set_look_kept`: the comic follows the
+  palette on screen), a game's pages (`kept_key(limits, role, light)`), the
+  title (`menu_kept_light`: the light of the palette it shows, from
+  `Menu.lights`), nart and charfile. Which light is the screen's: the one
+  its palette was built for (`screen_palette_built`, `kept_light_now`),
+  never one guessed from its colours where it says one.
 - **By light** (`palette_names_check`), where the light a palette is shown
   in is known: every palette a room shows in a light, by its lines for that
   light (a borrowed light's included), carries that light's set, and so does
@@ -1834,11 +1872,23 @@ palette), never one a clue's colour is pinned to.
   painted for one light (`<name>.night`) that names its own palette carries
   that light's. Only that light's: a `<name>.sunset` shown at sunrise for
   want of a sunrise painting is not held to sunrise.
+- **Where sunrise keeps another set than sunset** (a game whose sunrise
+  takes day's pair), no sunset palette can serve a sunrise. A room with a
+  `palette sunset` line and no sunrise painting is refused at load without
+  a `palette sunrise` line, whether or not it is ever seen at sunrise (its
+  sunrise borrows the sunset painting and its lines); a room with a sunrise
+  painting and no line shows the default. A host's or glance's
+  `<palette>.sunset` with no `<palette>.sunrise` beside it is refused the
+  same way. A painting for
+  sunset (`<name>.sunset`) with no sunrise twin is shown at sunrise through
+  that sunrise palette, so what it paints in a slot sunrise keeps shows
+  sunrise's kept colour: `nart palette check --kept` lists them.
 - **Set in as it is shown**: a host's, a glance's or a peep's base file
   (`<palette>` itself, shown in every light with no file of its own) is
   given the hour's kept colours (`palette_set_kept`, in `host_palette` and
-  the peep's), so the boxes over a ride or a peep are the hour's in every
-  light. nart's `--seen "host <palette> <light>"` does the same. **With no
+  the peep's), so the boxes over a finished ride or a peep are the hour's
+  in every light; during a ride's handover they are her room's, in its
+  latched light. nart's `--seen "host <palette> <light>"` does the same. **With no
   palette of its own, a close-up, a card or a cut shot takes the hour's
   pair**: the default it shows is given the room's light's kept colours
   (`named_screen`).
@@ -1848,13 +1898,17 @@ palette), never one a clue's colour is pinned to.
   their own pair whatever the hour: give such a picture a painting (or a
   palette) for each light it is seen in, or accept its pair.
 - **A kept slot is paint too.** A picture shown in one light only may use
-  that light's rule and caption colours as two of its sixteen; a picture
-  shared by lights (a base painting a light borrows, a character, which is
-  seen in every light) may not, or its paint changes with the hour.
-  `nart palette check --kept <file>...` says which pixels paint in a kept
-  slot: a fault for a character, or for a sprite shown in lights where the
-  slot is not one colour; a note otherwise (charfile's `kept_paint`, the
-  same words). Portraits, inventory pictures and thumbnails are pictures
+  that light's kept colours as paint. A picture shared by lights (a base
+  painting a light borrows, a character, which is seen in every light) that
+  paints a slot kept in some lights shows the kept colour there and its
+  palette's own in the others: its paint changes with the hour. Where roles
+  move with the light that is how the boxes borrow the cast's colours, so it
+  is a report, not a fault: `nart palette check --kept <file>...` says, for
+  each kept slot a picture paints, what it shows in which light and whether
+  it changes colour with the light: for certain where two kept colours land
+  in the slot; "kept there only; elsewhere its palette decides" where it is
+  the palette's own in some light (charfile's `kept_paint`, the same
+  words). Its last line counts them (`kept: N picture(s): ...`). Which changes are acceptable is the drawer's judgement. Portraits, inventory pictures and thumbnails are pictures
   like any other: they are not kept, and on a ride they take the host's
   colours.
 - **All five or none.** The comic in the kept slots (`comic_kept`) needs
@@ -1881,9 +1935,10 @@ colour and never folds two into one.
   if the kept slot changes with the light, the light: `slot 1 is EGA 1,
   which game.limits keeps in slot 6 for the boxes' rule at night (its line
   8): ...`. The slot named first is always the one not kept.
-- **Two kept slots never share a colour in one light**: `game.limits` is
-  refused on the later line (`kept caption 14: EGA 1 at night is the rule's
-  too (line 3): ...`), since every palette of that light would repeat it.
+- **Two kept slots never share a colour or a slot in one light**:
+  `game.limits` is refused on the later line (`kept caption 14: EGA 1 at
+  night is the rule's too (line 3): ...`), since every palette of that light
+  would repeat it.
 - **What is built is checked at load as well** (`palette_names_check`):
   every palette the engine sets kept colours into (`palette_set_kept`) is
   checked as it will be shown, in each light it is shown in. That is the
@@ -1904,19 +1959,32 @@ colour and never folds two into one.
   may still be drawn in an earlier light. The light outside is latched
   (`follow_light`, `light_after_tick`): it changes only on a room change or
   indoors, so in one outdoor room it can fall behind the clock by two
-  lights or more. So a host's and a glance's file, whichever light finds
-  it, is held as a base, to **all four** lights' kept colours
-  (`palette_base_fault`): a night file shows no light's kept colours outside
-  the kept slots (`host owl at night, in the handover with the room outside
-  still by day (the light outside is latched): eyes.night.palette, with
-  day's kept slots set in: ...`).
+  lights or more. The copy takes her room palette's kept slots at that
+  palette's light, the latched one (`ride_blend_pair`: the pair and the
+  light, `screen_palette_built`; `kept_light_of` given it, another light
+  only where her palette lacks that set), so a box drawn in those slots
+  shows one colour on both sides of the mask; where roles move with the
+  light and those slots are the host's own in its light, the host's colour
+  gives way to the box's for the handover, on its dithered half only. So a
+  host's and a glance's file found at light B is checked as every handover
+  builds it (`palette_handover_fault`): with B's kept slots set in, and for
+  each other light A, with B's set in and A's over it (`host owl at night,
+  in the handover with the room outside still by day (the light outside is
+  latched): eyes.night.palette, with night's kept slots set in and day's
+  over them: ...`). Where every role keeps one slot that is the same as
+  holding the file as a base, to **all four** lights' kept colours
+  (`palette_base_fault`), and the words are the base's (`..., with day's
+  kept slots set in: ...`); where roles move it is exact, and a file is not
+  refused for a colour only a light it is never shown with keeps.
 - **At run time** `!palette` says `repeats: none`, or the fault, for the
   screen's palette and a blend's second. During a title's dusk, the title
   line adds `(REPEAT: ...)` if the second repeats. A fade
   (`palette_faded`) folds colours towards black on purpose and is not a
   repeat.
 - **Tools give a slot its own colour.** `palette_unrepeat` moves a slot that
-  shows a kept colour to the nearest colour the palette does not show, and
+  shows a kept colour (outside the slot its light keeps it in, or the one
+  the other lights asked for keep it in) to the nearest colour the palette
+  does not show, and
   says which, with the colours as near as the one it took and the other way
   out: the kept colour may be the one to change. `nart palette new` without
   `--light` makes a base palette and so avoids every light's kept colours.
@@ -1927,11 +1995,16 @@ colour and never folds two into one.
   (`limits_default_name`) as a base, in every light (`palette_base_fault`),
   as the load does. A host's or a glance's file is named only in the
   game's code (a peep's in its scene file): `nart palette check --base
-  <file>` holds any of them as a base. For a host's or a glance's file that
-  is the load's no-colour-twice check; the load also wants a file named for
-  a light to carry that light's pair, which `--base` does not ask. For a
-  peep's it is stricter (the load holds a peep's file to its own light's
-  set). The game's load holds them whatever the tools said.
+  <file>` holds any of them as a base, and `nart palette check --host
+  <file>` holds a host's or a glance's file as the load does: the lights it
+  is found at come from its name and the files beside it, each with its own
+  set and in every handover; and a file named for a light, at each light
+  that finds it (its own, and any that borrows it), to that light's set, as
+  the load holds it (`palette_kept_fault`: a `.sunset` file found at
+  sunrise is held to sunrise's). Where every role keeps one slot the two say
+  the same; where roles move, `--base` is stricter than the load. For a
+  peep's file `--base` is stricter too (the load holds a peep's file to its
+  own light's set). The game's load holds them whatever the tools said.
 - **A map that folds two slots into one breaks this rule.** That covers a
   host's `Host.colours` and a game's people tint (a `Palette_Map` that sends
   slots 1 and 9 to slot 1), since two slots of the screen then show one
@@ -2541,8 +2614,9 @@ w.hosts = HOSTS[:] // ne.Host{name = "stoat", from = 20*60, until = 28*60, camer
   that name different palettes change palettes while the camera eases
   between them, a pop, and nothing checks it. A light's own file carries that light's kept slots (checked
   at load), and the base file is given the hour's as it is shown, so in a
-  game that keeps slots the boxes over the view are the hour's in every
-  light; `nart <picture> --seen "host owl_eyes night"` previews it. The
+  game that keeps slots the boxes over the view, once the handover is
+  done, are the hour's in every light (during it, her room's latched
+  light's); `nart <picture> --seen "host owl_eyes night"` previews it. The
   handover blends her room's palette and the host's, a pixel each, by the
   mask (Palettes).
 - **Or through a map, the older way.** `colours` is a `Palette_Map` — for

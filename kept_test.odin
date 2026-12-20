@@ -37,7 +37,7 @@ kept_palette :: proc(lim: Limits, l: Light) -> (p: Palette) {
 	is_kept: [PALETTE_SLOTS_MAX]bool
 	for k, role in lim.kept {
 		if role not_in lim.kept_named do continue
-		is_kept[k.slot] = true
+		is_kept[k.slot[.Day]] = true
 		for li in Light do taken[k.ega[li]] = true
 	}
 	used: [64]bool
@@ -65,7 +65,7 @@ a_limits_file_keeps_slots_by_role :: proc(t: ^testing.T) {
 	l := kept_limits(t)
 	defer limits_destroy(&l)
 	testing.expect_value(t, l.kept_named, bit_set[Kept_Role]{.Ink, .Paper, .Quiet, .Rule, .Caption})
-	testing.expect_value(t, l.kept[.Paper].slot, 15)
+	testing.expect_value(t, l.kept[.Paper].slot, [Light]int{.Day = 15, .Sunset = 15, .Night = 15, .Sunrise = 15})
 	testing.expect_value(t, l.kept[.Paper].ega[.Night], 55)
 	testing.expect(t, !l.kept[.Paper].varies)
 	testing.expect(t, l.kept[.Rule].varies)
@@ -89,8 +89,8 @@ a_bad_kept_line_says_what :: proc(t: ^testing.T) {
 		{"kept paper 16 55", "line 3: kept paper 16: slot 16 is past this game's 16 (0-15)"},
 		{"kept paper x 55", "line 3: kept paper x: not a slot (0-63)"},
 		{"kept paper 15 64", "line 3: kept paper: \"64\" is not an EGA colour (0-63)"},
-		{"kept paper 15", "line 3: a kept line is `kept <role> <slot> <EGA>` or `kept <role> <slot> day <EGA> sunset <EGA> night <EGA> sunrise <EGA>`"},
-		{"kept rule 6 day 20 dusk 4 night 1 sunrise 20", "line 3: kept rule: \"dusk\" is not a light (day, sunset, night, sunrise); a kept line is `kept <role> <slot> <EGA>` or `kept <role> <slot> day <EGA> sunset <EGA> night <EGA> sunrise <EGA>`"},
+		{"kept paper 15", "line 3: a kept line is `kept <role> <slot> <EGA>`, `kept <role> <slot> day <EGA> sunset <EGA> night <EGA> sunrise <EGA>` or `kept <role> day <slot> <EGA> sunset <slot> <EGA> night <slot> <EGA> sunrise <slot> <EGA>`"},
+		{"kept rule 6 day 20 dusk 4 night 1 sunrise 20", "line 3: kept rule: \"dusk\" is not a light (day, sunset, night, sunrise); a kept line is `kept <role> <slot> <EGA>`, `kept <role> <slot> day <EGA> sunset <EGA> night <EGA> sunrise <EGA>` or `kept <role> day <slot> <EGA> sunset <slot> <EGA> night <slot> <EGA> sunrise <slot> <EGA>`"},
 		{"kept rule 6 day 20 day 4 night 1 sunrise 20", "line 3: kept rule: day twice"},
 		{"colours 16", "line 3: \"colours\" is not a limits line (pixel_limit, palette_limit, default_palette, kept)"},
 	}
@@ -102,7 +102,7 @@ a_bad_kept_line_says_what :: proc(t: ^testing.T) {
 	// In a game of 32, slot 16 may be kept.
 	wide, _, ok := parse_limits_file("pixel_limit 5\npalette_limit 6\nkept paper 16 55\n")
 	testing.expect(t, ok)
-	testing.expect_value(t, wide.kept[.Paper].slot, 16)
+	testing.expect_value(t, wide.kept[.Paper].slot, [Light]int{.Day = 16, .Sunset = 16, .Night = 16, .Sunrise = 16})
 }
 
 @(test)
@@ -445,11 +445,11 @@ two_palettes_share_the_kept_slots :: proc(t: ^testing.T) {
 	first := kept_palette(a.limits, .Day)
 	second := kept_palette(a.limits, .Night)
 	second[2] = 41
-	both := palette_with_kept(second, first, &a)
+	both := palette_with_kept(second, first, &a, .Day)
 	testing.expect_value(t, both[6], first[6])
 	testing.expect_value(t, both[14], first[14])
 	testing.expect_value(t, both[2], u8(41))
-	testing.expect_value(t, palette_with_kept(second, first, nil), second)
+	testing.expect_value(t, palette_with_kept(second, first, nil, .Day), second)
 
 	img := rl.GenImageColor(2, 1, slot_key(2))
 	defer rl.UnloadImage(img)
