@@ -14,6 +14,36 @@ import rl "vendor:raylib"
 //   player who is not there; hidden, it stops after the frames a shot would
 //   take, and nothing hidden outlives HIDDEN_MAX_SECS.
 
+// And it keeps its own time: the frames after a script are a fixed length
+// (`frame_length`), so a picture does not depend on how busy the machine is.
+
+// How long a frame of a hidden run is, in seconds, however long it took to
+// draw: the step `!frames` takes too (script.odin).
+HIDDEN_FRAME :: f32(1.0 / 60)
+
+// The seconds frame `n` (from 0) of the loop moves the world on. For a window
+// somebody is looking at, the time that really passed. `steady`, for a hidden
+// run: none for the first, which shows the world as the script left it, and
+// HIDDEN_FRAME for every one after. So `--at N` is the script's own moment and
+// (N - 1)/60 s. By the real clock the second frame carried everything since
+// the window opened, seconds of it and more on a busy machine.
+frame_length :: proc(steady: bool, n: int, real: f32) -> f32 {
+	if !steady do return real
+	return 0 if n == 0 else HIDDEN_FRAME
+}
+
+// Whether the loop keeps the fixed clock above. Only a hidden run does, and
+// not one that plays itself: anybody looking at a window gets the real time,
+// or a slow machine would show them a slow game.
+steady_clock :: proc(is_hidden, plays_itself: bool) -> bool {
+	return is_hidden && !plays_itself
+}
+
+// The length of the frame being drawn, for what is drawn by the frame and not
+// by the world's clock (the prompt's cursor). Set by run_game; 0 before it,
+// so a picture a script draws itself moves nothing on.
+@(private) frame_took: f32
+
 // The longest a hidden run may last, whatever it is doing.
 HIDDEN_MAX_SECS :: 600
 

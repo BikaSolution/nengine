@@ -2878,6 +2878,13 @@ have been taken, and nothing hidden lasts past `HIDDEN_MAX_SECS` (ten
 minutes). `--shot out.png` writes the picture there; a bare `--shot` writes
 `shot.png` in the folder it runs in, so runs side by side name their own.
 
+A hidden run keeps its own time (`frame_length`, hidden.odin): the first frame
+shows the world as the script left it, and every frame after it is a sixtieth
+of a second, however long it took. So `--at N` is the script's moment and
+(N - 1)/60 s, and one script is one picture, on a busy machine or an idle one.
+The default, `--at 24`, is 23/60 s on. For a later moment, `!frames <secs>`
+gets there without drawing. A window somebody sees runs by the real clock.
+
 `--script "a; b; c"` types commands before the window opens and prints every
 reply. It is the only way to check a room, a parser change or a line of
 dialogue without sitting at the prompt, and it is what `just smoke` drives.
