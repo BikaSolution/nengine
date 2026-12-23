@@ -938,7 +938,7 @@ draw_comic_prompt :: proc(w: ^World) {
 	// Blinking by the frames it has been drawn for, not the world's clock: a
 	// cursor is not part of the story, and a harness that moved the world on
 	// would otherwise catch it out every other time.
-	cursor_clock += min(rl.GetFrameTime(), 1.0 / 30) // not the seconds a first frame waited
+	cursor_clock += min(frame_took, 1.0 / 30) // not the seconds a first frame waited
 	if i32(cursor_clock * 2) % 2 == 0 {
 		k := letter_scale()
 		rl.DrawRectangleRec({math.round(end) + 2 * k, y + 2 * k, 3 * k + 1, 7 * k + 1}, s.ink)

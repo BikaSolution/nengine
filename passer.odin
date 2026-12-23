@@ -25,18 +25,18 @@ import rl "vendor:raylib"
 // nothing in a save, nothing the parser knows. A game that wants somebody to
 // mean something puts a person in the room file instead.
 //
-// The dice are the passer's own (`seed`, or the clock), so a test can say
-// what they will throw. The harness throws the same ones every run: a script
-// is seeded (run_script), and a passer a room rolled is walked out at once
-// and printed, `[somebody passes the back window, left to right]`, the way a
-// walk is. `!passer` forces one (script.odin).
+// The dice are the passer's own (`seed`, or the clock; hidden, a script's
+// seed), so a test can say what they will throw. The harness throws the same
+// ones every run: a script is seeded (run_script), and a passer a room rolled
+// is walked out at once and printed, `[somebody passes the back window, left
+// to right]`, the way a walk is. `!passer` forces one (script.odin).
 Passer :: struct {
 	character: string, // the figure: a .char with `walk_left` and `walk_right`
 	chance:    f32,    // of somebody, per room come into: 0.10 is one in ten
 	max_delay: f32,    // seconds of real time, at most, before they come
 	only:      string, // a condition (flags.odin): "light_night", say
 	speed:     f32,    // canvas pixels a second; 0 is PASSER_SPEED
-	seed:      u64,    // the dice; 0 seeds them from the clock
+	seed:      u64,    // the dice; 0 seeds them from the clock (hidden, a script's)
 }
 
 // An unhurried walk at people scale on a 1024-wide canvas: a figure about 186
@@ -92,7 +92,9 @@ passer_cancel :: proc(w: ^World) {
 
 // A number in [0, 1) from the passer's dice (xorshift64*).
 passer_rand :: proc(w: ^World) -> f32 {
-	if w.passer.rng == 0 do w.passer.rng = u64(time.now()._nsec) | 1
+	// Unseeded, the time of day: another walk every game. A hidden run with no
+	// script to seed it (run_script) has a script's dice, so its pictures repeat.
+	if w.passer.rng == 0 do w.passer.rng = PASSER_SCRIPT_SEED if hidden() else u64(time.now()._nsec) | 1
 	x := w.passer.rng
 	x ~= x >> 12
 	x ~= x << 25

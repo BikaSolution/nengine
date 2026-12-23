@@ -309,8 +309,13 @@ run_game :: proc(w: ^World, f: ^Front, l: Launch) {
 	}
 	if title_harness.load && f.phase == .Menu do title_load_aloud(w, f, title_harness.load_row)
 	frame := 0
+	// A hidden run's frames are a fixed length, so the frame a --shot is
+	// taken on is the same picture on any machine (hidden.odin). --play is
+	// a player, at whatever speed the window runs.
+	steady := steady_clock(hidden(), playing_itself)
 	for !rl.WindowShouldClose() && !w.quit {
-		dt := rl.GetFrameTime()
+		dt := frame_length(steady, frame, rl.GetFrameTime())
+		frame_took = dt
 		// --play runs the world `speed` times faster, in steps no longer
 		// than a sixtieth of a second: one big step would move her twenty
 		// pixels at a time, into the edge of a tent's block, where a walk a

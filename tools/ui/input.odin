@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:os"
 import "core:strconv"
 import "core:strings"
+import ne "../.."
 import rl "vendor:raylib"
 
 // Every key, click and wheel turn the tools read comes through here, never
@@ -513,9 +514,11 @@ dropped_files :: proc() -> []string {
 
 // Seconds since the start. Under a script it is the frame count at sixty a
 // second, so a caret's blink, a double click and a playhead come out the same
-// on every run and a screenshot can be compared with the last one.
+// on every run and a screenshot can be compared with the last one. A hidden
+// tool with no script counts its frames too: nobody is there but the --shot.
 now :: proc() -> f64 {
 	if replay.on do return f64(replay.frame) / 60
+	if ne.hidden() do return f64(frame_count) / 60
 	return rl.GetTime()
 }
 

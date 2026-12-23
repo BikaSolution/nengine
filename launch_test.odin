@@ -271,3 +271,34 @@ the_harness_can_set_up_a_test_without_the_beats_that_would :: proc(t: ^testing.T
 	// Standing on the floor, not wherever the last room left her.
 	testing.expect_value(t, w.player.pos, [2]f32{250, 250})
 }
+
+// --- The clock a hidden run keeps ---
+
+// A --shot is taken after so many frames, and what is in it is where those
+// frames moved the world to. By the real clock the second frame carried the
+// whole start-up, so a glance or a page had turned by the time of the picture,
+// or had not, by how busy the machine was.
+@(test)
+a_hidden_run_s_frames_are_a_sixtieth_however_long_they_took :: proc(t: ^testing.T) {
+	idle := []f32{0, 2.6, 0.0166, 0.0167, 0.0165}
+	busy := []f32{0.4, 9.1, 0.3, 0.0001, 1.2}
+	at_idle, at_busy, at_seen: f32
+	for i in 0 ..< len(idle) {
+		a, b := frame_length(true, i, idle[i]), frame_length(true, i, busy[i])
+		testing.expect_value(t, a, b)
+		// The first shows what the script left: nothing has passed.
+		testing.expect_value(t, a, f32(0) if i == 0 else HIDDEN_FRAME)
+		at_idle += a
+		at_busy += b
+		at_seen += frame_length(false, i, busy[i])
+	}
+	testing.expect_value(t, at_idle, at_busy)
+	testing.expect(t, abs(at_idle - 4.0 / 60) < 0.0001, "--at 5 is four sixtieths after the script")
+	// A window somebody is looking at runs by the clock on the wall, and so
+	// does a play that plays itself.
+	testing.expect(t, steady_clock(true, false), "a hidden run keeps the fixed clock")
+	testing.expect(t, !steady_clock(false, false), "a seen window keeps real time")
+	testing.expect(t, !steady_clock(false, true), "a play somebody watches keeps real time")
+	testing.expect(t, !steady_clock(true, true), "a play keeps real time, hidden or not")
+	testing.expect(t, abs(at_seen - 11.0001) < 0.0001, "seen, the time that passed")
+}

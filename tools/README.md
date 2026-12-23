@@ -1044,7 +1044,9 @@ before. `#` starts a comment.
 
 While a script runs, the real mouse and keyboard are ignored, and the clock the
 tools read (`ui.now`) is the frame count at sixty a second, so a caret's
-blink, a double click and a playhead come out the same every run. A script
+blink, a double click and a playhead come out the same every run. (Hidden, it
+is the frame count with no script too, so a plain `--shot` repeats, but for a
+file's age in the browser.) A script
 with no `quit` stops three frames after its last line; `--shot` with
 `--events` is taken then. A mistake in the script stops the tool (exit 2) before the
 window opens, naming the line. Pair it with `NENGINE_HIDDEN=1` and an
