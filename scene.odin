@@ -235,6 +235,9 @@ Object :: struct {
 	// `host_sees` is `only`, for the host's view to draw it by.
 	host_only:   bool,
 	host_sees:   bool,
+	// `people=true`: a picture of people, which a host that folds the people in
+	// its view folds with them (Host.people). It says nothing to anybody else.
+	people:      bool,
 	// `glance=hands,dress` with `seen=host`: drawn only while the host is
 	// looking at one of those glances (a Glance's `look`), so a figure the
 	// words give in one glance is not there in the next. Empty: every glance.
@@ -605,11 +608,34 @@ room_items :: proc(w: ^World, scene: ^Scene, player: bool) -> (items: [dynamic]R
 	return
 }
 
+// The fold people are drawn through, in place of the game's tint: the host's
+// (Host.people), while a host's view is drawn. nil in her own eyes, a peep and
+// the handover's own room, and for a host that folds nobody.
+@(private)
+people_fold :: proc(w: ^World) -> People_Fold {
+	if !drawing_host_view || w.ride.phase == .None do return nil
+	h := ride_host(w)
+	return h.people if h != nil else nil
+}
+
+// What a thing in a room is drawn through: nothing if it is a light or painted
+// for this one, else the game's tint. A picture of people (`people=true`) goes
+// through the host's fold, painted or not: the fold is told which.
+@(private)
+thing_tint :: proc(w: ^World, scene: ^Scene, o: ^Object, light: Light, tint: Palette_Map, fold: People_Fold) -> Palette_Map {
+	painted := o.glow || light in o.lit.painted
+	if o.people && fold != nil do return fold(w, scene, light, painted)
+	return palette_map_same() if painted else tint
+}
+
 @(private)
 draw_room :: proc(w: ^World, scene: ^Scene, player: bool) {
 	light := room_light(w, scene)
 	tint := room_tint(w, scene, light)
 	plain := tint_is_plain(tint)
+	fold := people_fold(w)
+	ptint := fold(w, scene, light, false) if fold != nil else tint
+	pplain := tint_is_plain(ptint)
 	if bg := scene.backdrop[light]; bg.texture.id != 0 {
 		raw := plain || light in scene.backdrop_painted
 		if !raw do begin_tint(tint)
@@ -632,49 +658,46 @@ draw_room :: proc(w: ^World, scene: ^Scene, player: bool) {
 	if !depth_maps_off && scene.depth_map.w > 0 do dm = scene_depth_now(scene)
 	for it in items {
 		if it.obj == PASSER_ITEM {
-			draw_passer(w, &scene.windows[passer_at], tint, plain)
+			draw_passer(w, &scene.windows[passer_at], ptint, pplain)
 			continue
 		}
 		if it.obj >= SIGHT_ITEM && it.obj < SIGHT_ITEM + len(w.sight.called) {
 			a := w.sight.called[it.obj - SIGHT_ITEM].actor
 			depth_mask_actor(dm, scene.map_scale, a, it.y)
-			if !plain do begin_tint(tint)
+			if !pplain do begin_tint(ptint)
 			draw_actor(a)
-			if !plain do end_tint()
+			if !pplain do end_tint()
 			depth_mask_end()
 			continue
 		}
 		if it.obj <= -2 {
 			depth_mask_actor(dm, scene.map_scale, w.cut.actors[-2 - it.obj], it.y)
-			if !plain do begin_tint(tint)
+			if !pplain do begin_tint(ptint)
 			draw_actor(w.cut.actors[-2 - it.obj])
-			if !plain do end_tint()
+			if !pplain do end_tint()
 			depth_mask_end()
 			continue
 		}
 		if it.obj < 0 {
 			if w.dead do continue // while dying, the death draws them
 			depth_mask_actor(dm, scene.map_scale, w.player, it.y)
-			if !plain do begin_tint(tint)
+			if !pplain do begin_tint(ptint)
 			draw_actor(w.player)
-			if !plain do end_tint()
+			if !pplain do end_tint()
 			depth_mask_end()
 			continue
 		}
 		o := scene.objects[it.obj]
 		if o.walks {
 			if it.depth == .Normal do depth_mask_actor(dm, scene.map_scale, o.actor, it.y)
-			if !plain do begin_tint(tint)
+			if !pplain do begin_tint(ptint)
 			draw_actor(o.actor)
-			if !plain do end_tint()
+			if !pplain do end_tint()
 			depth_mask_end()
 			continue
 		}
-		sprite, raw := o.sprite, plain || o.glow
-		if o.lit.painted != {} {
-			sprite = o.lit.by[light]
-			raw = raw || light in o.lit.painted
-		}
+		sprite := o.sprite
+		if o.lit.painted != {} do sprite = o.lit.by[light]
 		if sprite.texture.id == 0 do continue // not painted for this light at all: a lamp by day
 		frame := o.frame
 		if o.fps != 0 {
@@ -684,7 +707,9 @@ draw_room :: proc(w: ^World, scene: ^Scene, player: bool) {
 			frame, _ = anim_frame(w.time + phase, o.fps, sprite.frames, sprite.holds)
 		}
 		if it.depth == .Normal && !o.whole && o.own_depth == nil do depth_mask_sprite(dm, scene.map_scale, sprite, o.pos, it.y)
-		if !raw do begin_tint(tint)
+		stint := thing_tint(w, scene, &o, light, tint, fold)
+		raw := tint_is_plain(stint)
+		if !raw do begin_tint(stint)
 		draw_sprite_on_grid(sprite, frame, o.pos) // on the backdrop's own grid: an overlay lands on its paint
 		if !raw do end_tint()
 		depth_mask_end()

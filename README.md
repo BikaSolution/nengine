@@ -1673,7 +1673,9 @@ The same naming works for any sprite an object wears. A missing painting
 borrows — sunrise from sunset, either from day — and whatever is drawn from a
 borrowed painting, and every person (never repainted), goes through the game's
 `light_tint(w, scene, light)`: a `Palette_Map` for that room in that light.
-Keep it gentle; it is for people.
+Keep it gentle; it is for people. A game whose rooms name a palette for each
+light needs no tint at all (`light_tint` returns `{}`): each of a person's
+colours takes its own colour from the palette, where a tint folds two into one.
 
 **Lights are objects.** A `glow` object is drawn as painted, in every light,
 and a light it has no painting for is not drawn at all — so a lamp painted only
@@ -1757,10 +1759,11 @@ a game sets the sixteen for each screen. nengine does the same
 | a logo | its picture's own, faded through `palette_faded`; else the default, faded by alpha under the card's own sixteen and through `palette_faded` under any other (`splash_fades_through`) |
 | saves, the menu bar, the death box | the room's: they are over it |
 
-The people's tint and a host's map (`Palette_Map`, slot to slot) are drawn
-into the canvas before the pass, as they always were. A map that sends two
-slots to one breaks "no colour twice" (below) and is kept only until the game
-retires it; the engine's own two are effects, exempt as a fade is (below).
+The people's tint, a host's map and a host's fold for people (`Palette_Map`,
+slot to slot) are drawn into the canvas before the pass, as they always were.
+"No colour twice" (below) is a rule about palettes; what a map may still fold,
+and why, is said there. The engine's own two maps are effects, exempt as a fade
+is.
 
 **Two palettes on one screen.** A ride's handover and a title's dusk show two
 views at once, each in its own palette. `screen_blend_begin()` opens a mask
@@ -2005,12 +2008,15 @@ colour and never folds two into one.
   the same; where roles move, `--base` is stricter than the load. For a
   peep's file `--base` is stricter too (the load holds a peep's file to its
   own light's set). The game's load holds them whatever the tools said.
-- **A map that folds two slots into one breaks this rule.** That covers a
-  host's `Host.colours` and a game's people tint (a `Palette_Map` that sends
-  slots 1 and 9 to slot 1), since two slots of the screen then show one
-  colour. No load check sees a map, because it is code. The maps a game has
-  now are kept only until the game retires them for palettes. Do not write
-  a new one.
+- **A map that folds two slots into one shows one colour for both,** whatever
+  the palette. No load check sees a map, because it is code. So a map is not a
+  way to colour a room or its people: that is the palette's work, and a people
+  tint (slots 1 and 9 both sent to slot 1) is the older way, for a room that
+  names no palette. **A host may fold on purpose,** because what an animal
+  cannot tell apart is the point of its view: a slot or two of the whole view
+  (`Host.colours`, under its palette), or the people in it (`Host.people`).
+  Name in a comment what each entry hides, and look at every picture the
+  folded slots paint. The boxes are drawn after, and are never folded.
 - **Two engine maps are effects, exempt as a fade is**: the ride's greyed
   room under a handover (`draw_ride`, `palette_map_tones({0, 8, 7, 15})`)
   and a peep's shapes (`peep.odin`, `palette_map_tones({0, 8})`, a lit room
@@ -2172,8 +2178,8 @@ sixteen-slot game is mapped exactly as before there were more.
   painting for a light shows its borrowed painting through the game's
   `light_tint` (night drawn as a tint), and then the palette: night twice if
   the palette is a night one too. The recipe of one painting in four palettes
-  wants `light_tint` to return the identity where `room_palette` names a
-  palette. `palette_map_tones` measures lightness on the stored colours, not
+  wants `light_tint` to return the identity (or `{}`) where `room_palette`
+  names a palette. `palette_map_tones` measures lightness on the stored colours, not
   on the screen's palette.
 - **The text boxes are slots too**, so a palette that moves a slot the boxes
   use repaints every box, unless the game keeps them (`kept`, and the comic
@@ -2616,15 +2622,35 @@ w.hosts = HOSTS[:] // ne.Host{name = "stoat", from = 20*60, until = 28*60, camer
   at load), and the base file is given the hour's as it is shown, so in a
   game that keeps slots the boxes over the view, once the handover is
   done, are the hour's in every light (during it, her room's latched
-  light's); `nart <picture> --seen "host owl_eyes night"` previews it. The
+  light's). `nart <picture> --seen "host owl_eyes night"` previews the
+  palette, and only that: the host's slot map (`colours`) and its fold for
+  people (`people`), both below, are the game's code, and nart applies
+  neither, so a view that has one is judged in the running game. The
   handover blends her room's palette and the host's, a pixel each, by the
   mask (Palettes).
-- **Or through a map, the older way.** `colours` is a `Palette_Map` — for
-  each slot, the slot it becomes — applied by a shader over the whole view.
-  A map written by hand names the sixteen: `palette_map_of({...})`.
+- **A few slots folded under its palette.** `colours` is a `Palette_Map`: for
+  each slot, the slot it becomes, applied by a shader over the whole view and
+  under the boxes. Beside a palette it is small, the identity with an entry or
+  two changed: `m := palette_map_same(); m[8] = 9` shows whatever a room paints
+  dark grey in the light blue slot's colour. The load takes the two together.
+- **Or through a map alone, the older way,** for a host with no palette. A map
+  written by hand names the sixteen: `palette_map_of({...})`.
   `palette_map_tones({1, 8, 7, 15}, 1.4)` is a near-monochrome eye that sees
-  more than we do; `palette_map_tones({0, 8, 7, 15})` is plain grey. A host
-  names a palette or a map, never both (a load error).
+  more than we do; `palette_map_tones({0, 8, 7, 15})` is plain grey. A glance
+  may not name a palette of its own on such a host (a load error).
+- **The people in its view can be folded apart from the room.** `people` is the
+  host's rule, `proc(w, scene, light, painted) -> Palette_Map`: the map every
+  person in its view is drawn through, in place of `light_tint` (whoever walks
+  or stands there, a passer at a window, the body left behind). An owl that
+  must not tell a white head from a grey one sends slot 15 to slot 7 there, and
+  the fire keeps its white. A room picture that shows people is folded with
+  them if its `obj` line says so, `people=true`; `painted` tells the rule that
+  the picture has a painting of its own for the light (or is a `glow`), so it
+  can leave out what it does only to people nobody painted for the hour. nil
+  folds nobody, and people then take the game's tint. In the host's view only:
+  not her own eyes, a peep, or the handover's own room. The host's `colours`
+  still go over the whole view afterwards. In the harness, `!ride` ends
+  `folds a, b` with the marked pictures in the view.
 - **A glance can have a condition and an action.** `only=` skips it while false
   — the stoat looks into tent three only while somebody is in it — and
   `on_look` runs each time it comes round, which is where seeing something
@@ -2902,8 +2928,9 @@ A line starting `!` is the harness talking to the game. The engine's:
 | `!dress <group> <which>` | put a room in one of its dressings |
 | `!note <tab> <id> [@minute] <text>` | write an entry, stamped now or at a minute on the game's clock |
 | `!book [tab]` | print the notebook, or one page, as text, with each entry's `shown to` sub-lines (ne.shown) under it |
+| `!tint 15>7,14>6`, `!tint off`, `!tint` | a test tint, slot to slot, in place of the game's `light_tint` in every room and light until `off`: for a check of what drawing through a tint does, in a game whose own returns nothing |
 | `!palette`, `!palette audit [screen]`, `!palette pass`, `!palette force <name\|rotate\|default\|off>`, `!palette compare a.png b.png <palette>` | the screen's palette, where it came from, what the pass was handed and how the window differs from its CPU twin; the colours on the canvas that are not slots, room by light or the screen as it stands; the pass against its CPU twin; one palette forced on everything; two pictures compared through a palette (Palettes) |
-| `!ride` | who is being ridden, what it is looking at, where the body is |
+| `!ride` | who is being ridden, what it is looking at, where the body is, the `seen=host` things in the view (`host sees a, b`) and the `people=true` pictures its fold takes (`folds a, b`) |
 | `!ride <host>` | go under and stay in the handover, for a `--shot` |
 | `!leave <n>` | the next conversation read out is left (Escape) on its nth line: a peep left part-way prints `[left after n line(s)]` |
 | `!hold <words>` | for a `--shot` of a line: the next conversation read out stops on the first line with these words in its text or its speaker's name (or on the nth line, for a number) and stays up, `[held at line n]`; a cutscene met first is left to play in the frames after the script (`--at` picks the moment), and an announcement stays up. Nothing runs on past it, so it goes last |

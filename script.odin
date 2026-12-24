@@ -20,6 +20,8 @@ import "core:strings"
 //     !room <name>          go there, standing in the middle of the floor
 //     !tick [n]             spend n ticks of the story clock (default 1)
 //     !clock                what hour it is
+//     !tint a>b[,c>d]|off   a test tint, slot to slot, in place of the game's
+//                           `light_tint`: `!tint 15>7,14>6` (light.odin)
 //     !secs <n>             let n seconds of real time pass, for a timer
 //     !restore              the death box's Restore: its restore point, or the newest save
 //     !click x,y            a click in the room, as the mouse's, walked out: on
@@ -614,6 +616,10 @@ bang :: proc(w: ^World, line: string, on_bang: Bang) -> string {
 		// (screen_palette.odin).
 		return palette_bang(w, arg)
 
+	case "tint":
+		// !tint 15>7,14>6: a tint for a test, in place of the game's.
+		return tint_bang(w, arg) // light.odin
+
 	case "light":
 		// !light night — show the room in that light, whatever the clock
 		// says, for looking at a painting. With no word, the light it is.
@@ -761,17 +767,27 @@ bang :: proc(w: ^World, line: string, on_bang: Bang) -> string {
 			// and what only a host sees in the view now: the `seen=host` things
 			// in the drawing list the view is drawn from (room_items, round
 			// host_view_begin and host_view_end, as draw_host_view does)
-			seen := strings.builder_make(context.temp_allocator)
+			// and, for a host that folds people, the room pictures it folds with
+			// them (`people=true`), from the same list
+			seen, folds := strings.builder_make(context.temp_allocator), strings.builder_make(context.temp_allocator)
 			sc := &w.scenes[w.ride.cam_room]
 			host_view_begin(w, ride_host(w))
 			items, _ := room_items(w, sc, w.ride.cam_room == w.ride.body_room)
+			fold := people_fold(w)
 			host_view_end()
 			for it in items {
-				if it.obj < 0 || it.obj >= len(sc.objects) || !sc.objects[it.obj].host_only do continue
-				strings.write_string(&seen, ", " if strings.builder_len(seen) > 0 else "; host sees ")
-				strings.write_string(&seen, sc.objects[it.obj].name)
+				if it.obj < 0 || it.obj >= len(sc.objects) do continue
+				o := &sc.objects[it.obj]
+				if o.host_only {
+					strings.write_string(&seen, ", " if strings.builder_len(seen) > 0 else "; host sees ")
+					strings.write_string(&seen, o.name)
+				}
+				if o.people && fold != nil {
+					strings.write_string(&folds, ", " if strings.builder_len(folds) > 0 else "; folds ")
+					strings.write_string(&folds, o.name)
+				}
 			}
-			return fmt.tprintf("riding the %v, looking at %v; %v%v", ride_host(w).name, g.look, body, strings.to_string(seen))
+			return fmt.tprintf("riding the %v, looking at %v; %v%v%v", ride_host(w).name, g.look, body, strings.to_string(seen), strings.to_string(folds))
 		}
 		if riding(w) do return fmt.tprintf("between, with the %v; %v", ride_host(w).name, body)
 		return fmt.tprintf("not riding; %v", body)

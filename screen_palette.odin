@@ -359,9 +359,6 @@ palette_names_check :: proc(w: ^World, a: ^Assets) -> (problem: string, ok: bool
 	}
 	for &h in w.hosts {
 		if h.palette == "" do continue
-		if h.colours != {} {
-			return fmt.tprintf("host %v names palette %v and a colour map: one or the other (a palette of its own replaces the map)", h.name, h.palette), false
-		}
 		if missing(a, h.palette) {
 			return fmt.tprintf("host %v names palette %v, and there is no %v.palette (a light's own is %v.<light>.palette, beside it)", h.name, h.palette, h.palette, h.palette), false
 		}
@@ -369,7 +366,7 @@ palette_names_check :: proc(w: ^World, a: ^Assets) -> (problem: string, ok: bool
 	for &h in w.hosts {
 		for g in h.attention {
 			if g.palette == "" do continue
-			if h.colours != {} {
+			if h.colours != {} && h.palette == "" { // a map under a palette is no bar
 				return fmt.tprintf("host %v, glance %v names palette %v, and the host sees through a colour map: give the host a palette of its own", h.name, g.look, g.palette), false
 			}
 			if missing(a, g.palette) {

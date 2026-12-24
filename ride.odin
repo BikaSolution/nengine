@@ -59,7 +59,13 @@ import rl "vendor:raylib"
 // `colours`, a map from each slot to another, drawn into the canvas before
 // the room's palette, so a near-monochrome night view is still the game's
 // slots. `palette_map_tones` builds one from a few tones and a sensitivity.
-// A host names a palette or a map, not both (palette_names_check).
+// A host with a palette may carry a map as well, a small one: the few slots the
+// animal cannot tell apart are folded first, and the palette shows what is left.
+//
+// People in a host's view can have a fold of their own (`Host.people`), because
+// what tells one person from another is often what an animal cannot see. The
+// game gives the rule; the engine asks it for the walking people and for any
+// room picture whose `obj` line says `people=true`, in the host's view only.
 
 Host :: struct {
 	name:      string,       // the noun, and an object in the room by that name
@@ -71,9 +77,17 @@ Host :: struct {
 	                         // the same animal in two places, looking at two things
 	camera:    Ride_Camera,
 	palette:   string,       // its view's own palette, by name (host_palette); "" for none
-	colours:   Palette_Map,  // with no palette: a slot map (the old way); zero is the identity — see palette_map_same
+	colours:   Palette_Map,  // a slot map: the whole view's with no palette (the old way), or a few slots folded under a palette; zero is the identity — see palette_map_same
+	// The fold for the people in its view, in place of the game's tint; nil for
+	// none. `painted`: this is a room picture with a painting of its own for the
+	// light, not a person or a picture shown in another light's paint.
+	people:    People_Fold,
 	attention: []Glance,
 }
+
+// A host's rule for the people in its view: the map they are drawn through, in
+// this room and light.
+People_Fold :: proc(w: ^World, scene: ^Scene, light: Light, painted: bool) -> Palette_Map
 
 // What the host looks at, and for how long.
 Glance :: struct {
@@ -275,11 +289,12 @@ lightness :: proc(c: rl.Color) -> f32 {
 	return math.pow(0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2], 1 / 2.2)
 }
 
-// The map a host actually uses: its own, or the identity if it gave none or
-// sees in a palette of its own.
+// The map a host actually uses: its own, or the identity if it gave none. A
+// host with a palette of its own may carry a small map too (the slots it
+// cannot tell apart are folded first; the palette then shows what is left).
 @(private)
 host_map :: proc(h: ^Host) -> Palette_Map {
-	if h.colours == {} || h.palette != "" do return palette_map_same()
+	if h.colours == {} do return palette_map_same()
 	return h.colours
 }
 
