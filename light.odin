@@ -1,5 +1,7 @@
 package nengine
 
+import "core:fmt"
+import "core:strconv"
 import "core:strings"
 import rl "vendor:raylib"
 
@@ -158,6 +160,51 @@ room_light :: proc(w: ^World, scene: ^Scene) -> Light {
 room_tint :: proc(w: ^World, scene: ^Scene, l: Light) -> Palette_Map {
 	if w.light_tint == nil do return palette_map_same()
 	return w.light_tint(w, scene, l)
+}
+
+// --- A tint for a test ---
+
+// `!tint 15>7,14>6`: the harness puts a slot map in place of the game's
+// `light_tint`, in every room and light; `!tint off` gives the game's back.
+// What a tint does to a screen can only be seen drawn, and a game whose
+// palettes do all of it has no tint of its own to draw through.
+@(private = "file")
+tint_test: struct {
+	on:  bool,
+	m:   Palette_Map,
+	old: proc(w: ^World, scene: ^Scene, light: Light) -> Palette_Map,
+}
+
+@(private)
+tint_bang :: proc(w: ^World, arg: string) -> string {
+	if arg == "" do return "a test tint is on" if tint_test.on else "the tint is the game's"
+	if arg == "off" {
+		if tint_test.on do w.light_tint = tint_test.old
+		tint_test = {}
+		return "the tint is the game's again"
+	}
+	m, problem := parse_tint(arg, assets_slots(w.assets))
+	if problem != "" do return problem
+	if !tint_test.on do tint_test.old = w.light_tint
+	tint_test.on, tint_test.m = true, m
+	w.light_tint = proc(w: ^World, scene: ^Scene, light: Light) -> Palette_Map {return tint_test.m}
+	return fmt.tprintf("tint %v, wherever the game's would be", arg)
+}
+
+// "15>7,14>6" as a map: every slot not named stays itself.
+@(private)
+parse_tint :: proc(arg: string, slots: int) -> (m: Palette_Map, problem: string) {
+	m = palette_map_same()
+	rest := arg
+	for pair in strings.split_iterator(&rest, ",") {
+		from, _, to := strings.partition(strings.trim_space(pair), ">")
+		a, a_ok := strconv.parse_int(from, 10)
+		b, b_ok := strconv.parse_int(to, 10)
+		if !a_ok || !b_ok do return {}, fmt.tprintf("!tint: %q is not a slot sent to a slot (15>7)", pair)
+		if a < 0 || b < 0 || a >= slots || b >= slots do return {}, fmt.tprintf("!tint: %v: this game's slots are 0 to %v", pair, slots - 1)
+		m[a] = u8(b)
+	}
+	return m, ""
 }
 
 // --- Drawing through a tint ---

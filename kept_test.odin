@@ -258,10 +258,10 @@ the_kept_slots_are_held_by_light :: proc(t: ^testing.T) {
 	put_palette(&a, "owl_eyes.sunrise", kept_palette(a.limits, .Sunrise))
 	problem, fine = palette_names_check(&w, &a)
 	testing.expect(t, fine, problem)
+	// A host may carry a map under its palette.
 	hosts[0].colours = palette_map_tones({0, 8, 7, 15})
 	problem, fine = palette_names_check(&w, &a)
-	testing.expect(t, !fine)
-	testing.expect_value(t, problem, "host owl names palette owl_eyes and a colour map: one or the other (a palette of its own replaces the map)")
+	testing.expect(t, fine, problem)
 	hosts[0].colours = {}
 
 	// Found as a painting is: a light's own, the light it borrows, the base.
@@ -335,9 +335,9 @@ the_kept_slots_are_held_by_light :: proc(t: ^testing.T) {
 	delete(old_own)
 	problem, fine = palette_names_check(&w, &a)
 	testing.expect(t, fine, problem)
-	// A host with a palette sees through no map.
+	// A host with a palette keeps the map it carries, under the palette.
 	hosts[0].colours = palette_map_tones({0, 8})
-	testing.expect_value(t, host_map(&hosts[0]), palette_map_same())
+	testing.expect_value(t, host_map(&hosts[0]), hosts[0].colours)
 	hosts[0].colours = {}
 }
 
@@ -387,9 +387,9 @@ a_ride_shows_the_hosts_own_palette :: proc(t: ^testing.T) {
 	testing.expect_value(t, screen_palette_now(&w, &b), path)
 	testing.expect_value(t, strings.to_string(b), "ride: host owl: owl_path")
 	w.ride.glance = 0
-	// Its view is drawn unmapped: the palette is its colours, whatever map it carries.
+	// Its view is drawn through the map it carries, with a palette or without.
 	hosts[0].colours = palette_map_of({0, 8, 8, 8, 8, 8, 8, 7, 8, 8, 8, 8, 8, 8, 15, 15})
-	testing.expect_value(t, host_map(&hosts[0]), palette_map_same())
+	testing.expect_value(t, host_map(&hosts[0]), hosts[0].colours)
 	hosts[0].palette = ""
 	testing.expect_value(t, host_map(&hosts[0]), hosts[0].colours)
 }
@@ -538,4 +538,60 @@ four_kept_roles_of_five_say_so :: proc(t: ^testing.T) {
 	testing.expect_value(t, limits_kept_partial(l), "kept: no ink, quiet or caption line; the boxes stay in their theme (the comic in the kept slots needs all five roles)")
 	l.kept_named = {}
 	testing.expect_value(t, limits_kept_partial(l), "")
+}
+
+// A host may fold a few slots under its palette. The map is the view's: which
+// slots it cannot tell apart. The palette is still the file's, sixteen colours shown once each.
+@(test)
+a_host_folds_slots_under_its_palette :: proc(t: ^testing.T) {
+	a: Assets
+	defer assets_destroy(&a)
+	a.limits = kept_limits(t)
+	put_palette(&a, "default", kept_palette(a.limits, .Day))
+	put_palette(&a, "camp_night", kept_palette(a.limits, .Night))
+	put_palette(&a, "camp_dusk", kept_palette(a.limits, .Sunset))
+	put_palette(&a, "camp_dawn", kept_palette(a.limits, .Sunrise))
+	eyes := kept_palette(a.limits, .Night)
+	eyes[2] = 41
+	put_palette(&a, "owl_eyes", eyes)
+	w: World
+	defer destroy_world(&w)
+	w.assets = &a
+	s, ok := parse_scene("# nengine scene\nscene yard\nwalk 0,0 10,0 10,10\npalette night camp_night\npalette sunset camp_dusk\npalette sunrise camp_dawn\n", nil)
+	testing.expect(t, ok)
+	append(&w.scenes, s)
+	w.on_light_now = proc(w: ^World) -> Light {return kept_now}
+	kept_now = .Night
+	relight(&w)
+	fold := palette_map_same()
+	fold[8] = 9 // dark grey to the light blue slot
+	hosts := []Host{{name = "owl", palette = "owl_eyes", colours = fold, attention = []Glance{{look = "yard"}}}}
+	w.hosts = hosts
+	defer w.hosts = nil
+	// The loader takes the two together.
+	problem, fine := palette_names_check(&w, &a)
+	testing.expect(t, fine, problem)
+	// The view is drawn through the map.
+	testing.expect_value(t, host_map(&hosts[0]), fold)
+	// The palette it is shown in is the file's, whatever the map: no colour twice.
+	w.ride = {phase = .Riding, cam_room = 0}
+	defer w.ride = {}
+	b := strings.builder_make(context.temp_allocator)
+	with_map := screen_palette_now(&w, &b)
+	testing.expect_value(t, palette_repeat_fault(a.limits, with_map, PALETTE_SLOTS), "")
+	hosts[0].colours = {}
+	strings.builder_reset(&b)
+	testing.expect_value(t, screen_palette_now(&w, &b), with_map)
+	// A host that carries no map sees through none.
+	testing.expect_value(t, host_map(&hosts[0]), palette_map_same())
+	// A glance's own palette still wants a host with a palette: a map alone is the old way.
+	glances := []Glance{{look = "yard", palette = "owl_eyes"}}
+	hosts[0].attention = glances
+	hosts[0].colours = fold
+	problem, fine = palette_names_check(&w, &a)
+	testing.expect(t, fine, problem)
+	hosts[0].palette = ""
+	problem, fine = palette_names_check(&w, &a)
+	testing.expect(t, !fine)
+	testing.expect_value(t, problem, "host owl, glance yard names palette owl_eyes, and the host sees through a colour map: give the host a palette of its own")
 }

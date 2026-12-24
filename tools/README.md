@@ -160,7 +160,9 @@ picture through:
 - any one palette file of the game;
 - a host's own palette in a light, found as the game finds it
   (`--seen "host owl_eyes night"`: `owl_eyes.night`, the light it borrows
-  from, then `owl_eyes`);
+  from, then `owl_eyes`). The palette only: a host's slot map
+  (`Host.colours`) and its fold for people (`Host.people`) are game code and
+  are not applied, so what such a host sees is shot in the game;
 - a draft: a `.palette` file beside the picture that the game does not have
   (or any, by path: `--seen "palette review/x/try.palette"`). A draft picture
   whose own `palette` line names a draft beside it opens through that draft;

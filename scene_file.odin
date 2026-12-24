@@ -202,6 +202,8 @@ parse_scene :: proc(text: string, assets: ^Assets) -> (s: Scene, ok: bool) {
 			o.host_only = field_or_text(l, "seen", "") == "host"
 			// `glance=a,b`: of a host's glances, only these (scene.odin, object_drawn).
 			o.host_looks = clone_field(l, "glance")
+			// `people=true`: a picture of people, for a host that folds them (scene.odin, draw_room).
+			o.people = field_bool(l, "people")
 			// Coming and going through a side: `enters=south leaves=east`.
 			if v, has := field(l, "enters"); has {
 				if d, good := compass_of(v); good do o.enters = d
@@ -540,6 +542,7 @@ scene_text :: proc(s: ^Scene, allocator := context.temp_allocator) -> string {
 		if o.whole do strings.write_string(&b, " whole=true")
 		if o.host_only do strings.write_string(&b, " seen=host")
 		if o.host_looks != "" do fmt.sbprintf(&b, " glance=%v", o.host_looks)
+		if o.people do strings.write_string(&b, " people=true")
 		if o.depth != .Normal do fmt.sbprintf(&b, " depth=%v", depth_text(o.depth))
 		if d, has := o.enters.?; has do fmt.sbprintf(&b, " enters=%v", COMPASS_WORDS[d])
 		if d, has := o.leaves.?; has do fmt.sbprintf(&b, " leaves=%v", COMPASS_WORDS[d])
