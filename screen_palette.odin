@@ -1363,6 +1363,9 @@ palette_compare_bang :: proc(w: ^World, a_path, b_path, through: string) -> stri
 	if a.data == nil do return fmt.tprintf("compare: could not read %v", a_path)
 	if b.data == nil do return fmt.tprintf("compare: could not read %v", b_path)
 	rl.ImageFormat(&a, .UNCOMPRESSED_R8G8B8A8)
+	// The second picture is shown in the screen's own palette, whose colours
+	// need not be the card's: back to its slots first.
+	palette_unapply(&b, screen_palette_now(w), assets_slots(w.assets))
 	palette_apply(&b, p)
 	n := pixels_differing(a, b)
 	if n < 0 do return fmt.tprintf("compare: %v and %v are not the same size", a_path, b_path)

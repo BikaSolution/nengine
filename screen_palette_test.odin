@@ -116,6 +116,24 @@ the_cpu_twin_maps_a_picture :: proc(t: ^testing.T) {
 	testing.expect_value(t, px[3], BEGA[15])
 }
 
+// A palette may show the card's own colour of one slot in another: a picture
+// shown in it goes back to its slots, not to the card's.
+@(test)
+a_shown_picture_goes_back_to_its_slots :: proc(t: ^testing.T) {
+	img := rl.GenImageColor(4, 1, BEGA[1])
+	defer rl.UnloadImage(img)
+	px := ([^]rl.Color)(img.data)
+	px[1], px[2], px[3] = BEGA[10], BEGA[13], {10, 9, 12, 255} // the last is not a slot
+	before: [4]rl.Color
+	copy(before[:], px[:4])
+	p := PALETTE_DEFAULT
+	p[10], p[13] = 55, 58 // slot 13 shows the card's slot 10
+	palette_apply(&img, p)
+	palette_unapply(&img, p)
+	px = ([^]rl.Color)(img.data)
+	for i in 0 ..< 4 do testing.expect_value(t, px[i], before[i])
+}
+
 @(test)
 a_palette_file_is_read_and_written :: proc(t: ^testing.T) {
 	p, problem, ok := parse_palette_file(NIGHT_TEST_FILE, "yard_night", PALETTE_SLOTS)
