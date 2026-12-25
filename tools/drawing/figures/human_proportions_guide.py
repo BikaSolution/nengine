@@ -17,7 +17,7 @@ stand or a side walk from.
 The method (measured, not guessed):
 - The head is a style choice: figures in this house read well at 5.1-6.3 heads (measured on every
   approved figure and on Crimson Diamond, Laura Bow and game one: research note
-  .agents/drawing/research/figures/2026-12-08_figure-from-scratch_researcher.md in the game repo).
+  .agents/drawing/research/figures/merged/2026-12-08_figure-from-scratch_researcher.md in the game repo).
   The script warns outside that range.
 - The body below the neck pit is a real body: each joint row = pit + f x (sole - pit), with f the
   mean over every subject of ANSUR II (US Army anthropometric survey 2012, Gordon et al. 2014,
