@@ -630,6 +630,24 @@ palette_apply :: proc(img: ^rl.Image, p: Palette) {
 	}
 }
 
+// Back again: a picture shown in `p` with every colour turned into its slot's
+// own key, in place, so that it can be put through another palette. Where two
+// slots show one colour the lower is taken. A colour `p` does not show stays.
+palette_unapply :: proc(img: ^rl.Image, p: Palette, slots := PALETTE_SLOTS) {
+	if img.data == nil do return
+	rl.ImageFormat(img, .UNCOMPRESSED_R8G8B8A8)
+	px := ([^]rl.Color)(img.data)
+	shown := palette_colours(p)
+	each: for i in 0 ..< int(img.width) * int(img.height) {
+		for s in 0 ..< min(slots, PALETTE_SLOTS_MAX) {
+			if shown[s].r != px[i].r || shown[s].g != px[i].g || shown[s].b != px[i].b do continue
+			k := slot_key(s)
+			px[i] = {k.r, k.g, k.b, px[i].a}
+			continue each
+		}
+	}
+}
+
 // A palette faded towards black: every slot's EGA number with each of its
 // three channels (four levels, 0 to 3) scaled by `level` and rounded. Level
 // 1 is `p`; 0 is all black. A fade is a palette that changes each frame, so

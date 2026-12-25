@@ -2228,7 +2228,9 @@ every slot moved and counts those. `!palette force
 <name|rotate|default|off>` puts one palette on
 every screen and every harness picture, and `!palette compare <a.png>
 <b.png> <name|rotate|default>` counts the pixels of one picture that differ
-from another put through a palette. A game's recipe runs the audit room by
+from another put through a palette (the second is taken to be shown in the
+screen's palette as it stands, and is turned back to its slots first,
+`palette_unapply`). A game's recipe runs the audit room by
 room.
 
 **Every picture the harness writes goes through the palette**, as the player
