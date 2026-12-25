@@ -21,6 +21,11 @@ def run(*args):
     subprocess.run([sys.executable, '-B'] + list(args), check=True, cwd=HERE)
 
 
+def node(*args):
+    print('$ node', ' '.join(os.path.relpath(a, TOOLS) if os.path.isabs(a) else a for a in args))
+    subprocess.run(['node'] + list(args), check=True, cwd=HERE, stdout=subprocess.DEVNULL)
+
+
 def tool(*p):
     return os.path.join(TOOLS, *p)
 
@@ -42,6 +47,11 @@ def main():
     # 1b. the face guide: a blank mannequin head, front and profile, with its lines
     run(tool('figures', 'face_proportions_guide.py'), '--third', '11', '--out', 'face_proportions_t11.png',
         '--char', 'face_mannequin_t11.char')
+
+    # 1c. the 3D guides (node): a posed dummy from four sides, and a head turned
+    node(tool('figures', 'figure_3d_guide.js'), 'dummy_stand.json', '--out', 'figure_3d_stand.png', '--scale', '4')
+    node(tool('figures', 'head_3d_guide.js'), '--turn', '22', '--tilt', '3', '--nod', '2', '--out', 'head_3d_t22.png',
+         '--scale', '4')
 
     # 2. a compare sheet of the three, and the woman's side view
     run(tool('review', 'compare_sheet.py'), '--out', 'compare_sheet.png', '--scales', '3,1',
