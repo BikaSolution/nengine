@@ -238,6 +238,59 @@ glances_by_name_through_a_ride :: proc(t: ^testing.T) {
 	testing.expect(t, sees(&w, "jar"))
 }
 
+// A host never sees itself: its object is in the room she sees going under and
+// coming back, and not in the view through its own eyes.
+@(test)
+a_host_is_not_in_its_own_view :: proc(t: ^testing.T) {
+	w := cat_house()
+	defer done(&w)
+	in_the_room :: proc(w: ^World) -> bool {
+		sc := &w.scenes[w.ride.cam_room]
+		items, _ := room_items(w, sc, false)
+		for it in items do if it.obj >= 0 && sc.objects[it.obj].name == "cat" do return true
+		return false
+	}
+	testing.expect_value(t, ride(&w, "cat"), Ride_Outcome.Started)
+	testing.expect(t, in_the_room(&w)) // her own eyes, the handover's room
+	testing.expect(t, !sees(&w, "cat"))
+	update_ride(&w, GOING_SECS)
+	testing.expect_value(t, w.ride.phase, Ride_Phase.Riding)
+	testing.expect(t, !sees(&w, "cat"))
+	// The whole name, and not one that begins like it.
+	append(&w.scenes[0].objects, Object{name = "catnip"})
+	testing.expect(t, sees(&w, "catnip"))
+	// Nor in another room it looks into.
+	append(&w.scenes[1].objects, Object{name = "cat"})
+	update_ride(&w, 3)
+	update_ride(&w, 4)
+	testing.expect_value(t, ride_glance(&w).look, "yard")
+	testing.expect_value(t, w.ride.cam_room, 1)
+	testing.expect(t, !sees(&w, "cat"))
+	come_back(&w)
+	testing.expect(t, in_the_room(&w) && !sees(&w, "cat"))
+	// A thing of that name marked `seen=host` is asked for, and stays.
+	append(&w.scenes[w.ride.cam_room].objects, Object{name = "cat", host_only = true, host_sees = true})
+	testing.expect(t, sees(&w, "cat"))
+}
+
+// Another host sees it, and so does a host's view drawn while nobody rides.
+@(test)
+a_host_is_seen_by_another :: proc(t: ^testing.T) {
+	w := cat_house()
+	defer done(&w)
+	host_view_begin(&w, &w.hosts[0]) // a host's view, and nobody riding
+	items, _ := room_items(&w, &w.scenes[0], false)
+	host_view_end()
+	seen := 0
+	for it in items do if it.obj >= 0 && w.scenes[0].objects[it.obj].name == "cat" do seen += 1
+	testing.expect_value(t, seen, 1)
+	tick(&w, 8)
+	testing.expect_value(t, ride(&w, "owl"), Ride_Outcome.Started)
+	update_ride(&w, GOING_SECS)
+	testing.expect_value(t, w.ride.phase, Ride_Phase.Riding)
+	testing.expect(t, sees(&w, "cat") && !sees(&w, "owl"))
+}
+
 // What the host's view draws, read as `!ride` reads it: the room's drawing
 // list round host_view_begin and host_view_end.
 @(private = "file")

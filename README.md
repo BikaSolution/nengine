@@ -2681,6 +2681,10 @@ w.hosts = HOSTS[:] // ne.Host{name = "stoat", from = 20*60, until = 28*60, camer
   never walks on or off. A flag the game sets when RIDE starts is not the same
   thing: the handover draws her own room with it already on, and a host
   looking into the room her body is in would flash the figure in and out.
+- **A host never sees itself:** every object by the host's name is left out of
+  the view through its eyes (`own_eyes`), in whatever room it looks into. Going
+  under and coming back, her own room still shows it. Another of its kind that
+  the view must show takes a `seen=host` line of its own.
 - **At one glance only:** `glance=hands,dress` beside `seen=host` draws it only
   while the host looks at one of those glances (a `Glance`'s `look`; going under,
   the first glance that holds, which `ride` stores; coming back, the last). The
