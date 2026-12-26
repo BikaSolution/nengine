@@ -334,6 +334,9 @@ run_game :: proc(w: ^World, f: ^Front, l: Launch) {
 			f.phase = .Playing
 		}
 
+		// The frame --shot asks for is saved as it is drawn (end_canvas).
+		if l.shot && frame + 1 >= l.shot_at do shot_due = l.shot_to if l.shot_to != "" else "shot.png"
+
 		switch f.phase {
 		case .Logo:
 			if !splash_update(&f.logo, dt) do f.phase = .Menu
@@ -375,10 +378,7 @@ run_game :: proc(w: ^World, f: ^Front, l: Launch) {
 		}
 
 		frame += 1
-		if l.shot && frame >= l.shot_at {
-			save_screenshot(l.shot_to if l.shot_to != "" else "shot.png")
-			break
-		}
+		if l.shot && frame >= l.shot_at do break
 		// Hidden, nobody will ever press a key: a scripted run with no shot
 		// stops where the shot would have been taken, and nothing hidden runs
 		// past HIDDEN_MAX_SECS (hidden.odin). --play is its own player, and

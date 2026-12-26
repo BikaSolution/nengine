@@ -414,3 +414,33 @@ a_shot_as_wide_as_the_screen_is_the_whole_close_up :: proc(t: ^testing.T) {
 	shot.texture.id = 0
 	testing.expect(t, !peep_shot_whole(shot, 1024))
 }
+
+// A painting with more frames than one goes on to the next at the lines the
+// window names, holds it between them, and stays on its last.
+@(test)
+a_painted_shot_changes_at_the_lines_it_names :: proc(t: ^testing.T) {
+	shot := fake_sprite(13)
+	shot.frames = 3
+	windows := [?]Peep_Window{{name = "argue", peep = "net5", lines = ARGUE[:], blind_at = "always", shot = &shot, shot_steps = {2, 4}}}
+	w := open_row(t, windows[:])
+	defer shut_row(&w)
+	peep(&w, dress_art(&w, "net5"))
+	frame_at :: proc(w: ^World, line: int) -> i32 {
+		w.peep_talk.at = line - 1
+		v, _ := peep_view(w)
+		return v.far_frame
+	}
+	testing.expect_value(t, frame_at(&w, 1), i32(0))
+	testing.expect_value(t, frame_at(&w, 2), i32(1))
+	testing.expect_value(t, frame_at(&w, 3), i32(1))
+	testing.expect_value(t, frame_at(&w, 4), i32(2))
+	// More steps than frames: the last one stays up.
+	shot.frames = 2
+	testing.expect_value(t, frame_at(&w, 4), i32(1))
+	// No steps, or no picture: the first frame.
+	windows[0].shot_steps = nil
+	testing.expect_value(t, frame_at(&w, 4), i32(0))
+	windows[0].shot_steps = {2}
+	windows[0].shot = nil
+	testing.expect_value(t, frame_at(&w, 4), i32(0))
+}
