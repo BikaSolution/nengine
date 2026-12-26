@@ -393,4 +393,24 @@ a_painted_far_half_wears_the_plain_frame :: proc(t: ^testing.T) {
 	testing.expect(t, !v.faces)
 	testing.expect_value(t, v.far_shot.texture.id, u32(11))
 	testing.expect_value(t, v.frame.texture.id, u32(7)) // the net's own weave, not the dark one
+	// The view says when the picture is the whole close-up (a test's canvas has
+	// no width, or one of 1024); with no picture it never is.
+	shot.frame_w = 1024
+	v, _ = peep_view(&w)
+	testing.expect(t, v.whole)
+	windows[0].shot = nil
+	v, _ = peep_view(&w)
+	testing.expect(t, !v.whole)
+}
+
+// A window's picture as wide as the canvas is both sides at once; a half is
+// not, and nor is a picture that is missing.
+@(test)
+a_shot_as_wide_as_the_screen_is_the_whole_close_up :: proc(t: ^testing.T) {
+	shot := fake_sprite(12) // 512 wide
+	testing.expect(t, !peep_shot_whole(shot, 1024))
+	shot.frame_w = 1024
+	testing.expect(t, peep_shot_whole(shot, 1024))
+	shot.texture.id = 0
+	testing.expect(t, !peep_shot_whole(shot, 1024))
 }

@@ -30,6 +30,9 @@ import rlgl "vendor:raylib/rlgl"
 //     own (screen_blend_begin), then the host's palette in the hour's light
 //     (host_palette); a host with none: her room until the host's view
 //     first shows, then the host's room in its light;
+//   - the death box, if its picture has its own (`palette <name>` in the
+//     .sprite): that, for the dimmed room behind it too (not in a ride,
+//     which draws no box: a game ends the ride before it kills her);
 //   - a peep's close-up: its aperture's `palette=<name>`; else its painted
 //     far half's own; else the far room's in the far room's light, if that
 //     names one; else the room she stands in;
@@ -46,7 +49,8 @@ import rlgl "vendor:raylib/rlgl"
 //
 // The title (Menu.palettes) and a logo (the picture's own) pass theirs to
 // end_canvas themselves (menu_palette, splash_palette). A screen over the
-// room (saves, the death box, the menu bar) is drawn in the room's.
+// room (saves, the menu bar, a death box whose picture names no palette) is
+// drawn in the room's.
 //
 // The ride's host maps and the people's tint (Palette_Map: slots to slots)
 // are drawn into the canvas, as they always were, before this pass.
@@ -161,6 +165,16 @@ screen_palette_lit :: proc(w: ^World, say: ^strings.Builder = nil) -> (Palette, 
 			sc, l = &w.scenes[w.ride.cam_room], light_now(w)
 		}
 		return room_screen(w, sc, l, say, "ride: room"), l
+	}
+
+	// The death box, over whatever else is up but an overlay (above) and an
+	// announcement: its picture's own, if it has one. A card draws no box
+	// (draw_canvas), so its screen stays the card's.
+	_, _, card := conversation_card(w)
+	card &&= !peeping(w)
+	if own := w.death.portrait.own_palette; w.death_box && !card && own != "" {
+		if p, l, ok := announcement_screen(w, say); ok do return p, l
+		return named_screen(w, own, say, "death box"), named_light(w, own)
 	}
 
 	if peeping(w) {

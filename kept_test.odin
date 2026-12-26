@@ -573,6 +573,10 @@ a_host_folds_slots_under_its_palette :: proc(t: ^testing.T) {
 	testing.expect(t, fine, problem)
 	// The view is drawn through the map.
 	testing.expect_value(t, host_map(&hosts[0]), fold)
+	// A glance at a picture painted as the host sees it goes through none of it.
+	painted := Glance{look = "under", unfolded = true}
+	testing.expect_value(t, host_map(&hosts[0], &hosts[0].attention[0]), fold)
+	testing.expect_value(t, host_map(&hosts[0], &painted), palette_map_same())
 	// The palette it is shown in is the file's, whatever the map: no colour twice.
 	w.ride = {phase = .Riding, cam_room = 0}
 	defer w.ride = {}
