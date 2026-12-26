@@ -691,7 +691,10 @@ is the picture the window is meant to be seen as). A `shot` as wide as the
 canvas is the whole close-up, both sides of the aperture in one
 painting: no near half, no frame, no seam. It is one painting for every light,
 where a near half has one for each, so give it to a window whose hours stay
-inside one. Heard and not seen, the
+inside one. A `shot` with several frames can change as the talk goes on:
+`shot_steps = {3, 6}` shows its first frame, its second from line 3 and its
+third from line 6 (somebody looks up, the lamp goes out), and stays on the
+last; one with an `fps` plays by the clock instead. Heard and not seen, the
 room itself is shapes, the frame is the blind one, and the speakers are their
 `Speaker.unseen` ("a man", "a woman"; "a voice" if unset) with no faces. A
 missing picture is a band. A window's `near_who` is whoever speaks on her side

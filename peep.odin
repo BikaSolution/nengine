@@ -134,6 +134,7 @@ Peep_Window :: struct {
 	passer_at: int,    // ...at which line
 	blind_at:  string, // a condition that overrides the aperture's own blind
 	shot:      ^Sprite, // optional painted far half (M3); one as wide as the screen is the whole close-up, both sides of it
+	shot_steps: []int, // the lines at which `shot` goes on to its next frame, in order: {3, 6} is frame 0, then 1 from line 3, then 2 from line 6
 	near:      ^Lit_Sprite, // optional painted near half for this window only: her side of it, by her light
 	near_who:  ^Speaker, // who talks on her side of it (the player, to herself): never faceless
 	cost:      int,    // ticks, spent once when it plays
@@ -343,6 +344,7 @@ do_peep :: proc(w: ^World, o: ^Object) {
 Peep_View :: struct {
 	near:     Sprite, // her side; a zero Sprite is a band
 	far_shot: Sprite, // a painted far half, drawn instead of the room
+	far_frame: i32,   // the frame of `far_shot` for the line being read; a `far_shot` with an fps plays by the clock instead
 	whole:    bool,   // `far_shot` is as wide as the screen: one picture of both sides, with no near half, frame or seam
 	far_room: int,    // the room on the far side; -1 for none
 	dress:    string, // the flag it is worn by, or ""
@@ -362,6 +364,7 @@ peep_view :: proc(w: ^World) -> (v: Peep_View, ok: bool) {
 	near := win.near^ if win.near != nil else o.peep.near_art
 	v.near = near.by[room_light(w, current_scene(w))]
 	if win.shot != nil do v.far_shot = win.shot^
+	v.far_frame = peep_shot_frame(win, w.peep_talk.at + 1, v.far_shot.frames)
 	v.whole = peep_shot_whole(v.far_shot, WIDTH)
 	v.far_room = o.peep.into_at if o.peep.into != "" else -1
 	if v.far_room >= len(w.scenes) do v.far_room = -1
@@ -380,6 +383,14 @@ peep_shot_whole :: proc(shot: Sprite, width: i32) -> bool {
 	return shot.texture.id != 0 && shot.frame_w >= width
 }
 
+// Which frame of its painting a window shows while line `line` (from 1) is up:
+// one on for every step reached, and never past the last frame there is.
+@(private)
+peep_shot_frame :: proc(win: ^Peep_Window, line: int, frames: i32) -> (frame: i32) {
+	for step in win.shot_steps do if line >= step do frame += 1
+	return clamp(frame, 0, max(frames - 1, 0))
+}
+
 // The flat band a missing half is drawn as.
 PEEP_BAND :: 1 // dark blue, BEGA
 
@@ -393,7 +404,7 @@ draw_peep :: proc(w: ^World) -> bool {
 
 	// One picture over the whole screen has its own two sides.
 	if v.whole {
-		draw_sprite(v.far_shot, shot_frame(v.far_shot, 0, w.time), {half, band})
+		draw_sprite(v.far_shot, shot_frame(v.far_shot, v.far_frame, w.time), {half, band})
 		rl.DrawRectangle(0, i32(band), WIDTH, HEIGHT - i32(band), rl.BLACK)
 		return true
 	}
@@ -409,7 +420,7 @@ draw_peep :: proc(w: ^World) -> bool {
 	// of it, through the frame.
 	switch {
 	case v.far_shot.texture.id != 0:
-		draw_sprite(v.far_shot, shot_frame(v.far_shot, 0, w.time), {half + half / 2, band})
+		draw_sprite(v.far_shot, shot_frame(v.far_shot, v.far_frame, w.time), {half + half / 2, band})
 	case v.far_room >= 0:
 		draw_far_room(w, v, half, band)
 	case:
