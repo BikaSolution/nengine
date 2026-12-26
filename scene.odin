@@ -547,6 +547,15 @@ object_drawn :: proc(o: ^Object, host_view: bool, look := "") -> bool {
 	return !o.hidden || o.going
 }
 
+// Whether this is the host whose eyes the view is drawn through: every object
+// by the host's name, in whatever room the view looks into, is left out of it.
+// In her own eyes, the handover's room included, it sits where it sits. A
+// `seen=host` thing is the game's own wish, and stays: that is how another of
+// the host's kind is shown to it.
+own_eyes :: proc(w: ^World, o: ^Object) -> bool {
+	return drawing_host_view && riding(w) && !o.host_only && o.name == ride_host(w).name
+}
+
 // What a room's drawing holds, back to front: the objects drawn now (`object_drawn`, so a
 // host's view takes its `seen=host` things at the glance it is on: host_view_begin), her,
 // whoever is called into sight, a cut's extras, the passer outside. No GPU: draw_room draws
@@ -577,6 +586,7 @@ room_items :: proc(w: ^World, scene: ^Scene, player: bool) -> (items: [dynamic]R
 	for &o, i in scene.objects {
 		// A thing with depth of its own goes at its farthest line (priority.odin).
 		y := own_depth_line(&o) if o.own_depth != nil else o.pos.y + o.base
+		if own_eyes(w, &o) do continue // a host never sees itself
 		// Somebody walking off through a side is gone, but still drawn.
 		if object_drawn(&o, drawing_host_view, drawing_look) do append(&items, Room_Item{o.depth, y, i, i, false})
 	}
