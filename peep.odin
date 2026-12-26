@@ -134,7 +134,7 @@ Peep_Window :: struct {
 	passer_at: int,    // ...at which line
 	blind_at:  string, // a condition that overrides the aperture's own blind
 	shot:      ^Sprite, // optional painted far half (M3); one as wide as the screen is the whole close-up, both sides of it
-	shot_steps: []int, // the lines at which `shot` goes on to its next frame, in order: {3, 6} is frame 0, then 1 from line 3, then 2 from line 6
+	shot_steps: []int, // the lines at which `shot` goes on to its next frame, in order: {3, 6} is frame 0, then 1 from line 3, then 2 from line 6 (a list that lives as long as the window: file scope, not a procedure's own literal)
 	near:      ^Lit_Sprite, // optional painted near half for this window only: her side of it, by her light
 	near_who:  ^Speaker, // who talks on her side of it (the player, to herself): never faceless
 	cost:      int,    // ticks, spent once when it plays

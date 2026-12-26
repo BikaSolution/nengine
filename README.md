@@ -2248,7 +2248,8 @@ would see it: `!snap`, `!crowd`, `!spots`, `!strip`, a sheet's tiles,
 `!cutsnap`, the ghost snaps of a frames run and the depth audit's pictures
 (the room's palette in the light drawn, or the screen's, or the one forced).
 It goes on when the file is written, after every pixel comparison, since two
-slots may look alike. `--shot` is the window itself.
+slots may look alike. `--shot` is the frame as the window shows it, through the
+same pass, saved from a texture of the window's size.
 
 **For a tool:** `screen_pass_begin(palette)` and `screen_pass_end()` put
 textures, rectangles and text drawn between them in slot colours, with no
