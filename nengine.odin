@@ -283,19 +283,21 @@ begin_canvas :: proc() {
 end_canvas :: proc(shake: f32 = 0, time: f32 = 0, palette := PALETTE_DEFAULT) {
 	rl.EndTextureMode()
 
-	rl.BeginDrawing()
-	rl.ClearBackground(rl.BLACK)
-	v := viewport()
-	src := rl.Rectangle{0, 0, f32(WIDTH), -f32(HEIGHT)} // negative: render textures are stored upside down
-	dst := rl.Rectangle{v.at.x, v.at.y, v.size.x, v.size.y}
-	if shake > 0 {
-		wobble := min(shake, 0.5) * v.scale * 6
-		dst.x += math.sin(time * 97) * wobble
-		dst.y += math.cos(time * 83) * wobble
+	if shot_due != "" {
+		// The blend the pass is about to use up is wanted again for the window.
+		blend := screen_blend.on
+		shot := rl.LoadRenderTexture(rl.GetScreenWidth(), rl.GetScreenHeight())
+		rl.BeginTextureMode(shot)
+		show_canvas(shake, time, palette)
+		rl.EndTextureMode()
+		save_shot(shot, shot_due)
+		rl.UnloadRenderTexture(shot)
+		shot_due = ""
+		screen_blend.on = blend
 	}
-	screen_pass_begin(palette)
-	rl.DrawTexturePro(target.texture, src, dst, {0, 0}, 0, rl.WHITE)
-	screen_pass_end()
+
+	rl.BeginDrawing()
+	show_canvas(shake, time, palette)
 	if screen_grab != nil do screen_grab^ = rl.LoadImageFromScreen() // !palette's window line
 	if canvas_grab != nil { // ... and the canvas that frame put through the pass
 		canvas_grab^ = rl.LoadImageFromTexture(target.texture)
@@ -308,15 +310,49 @@ end_canvas :: proc(shake: f32 = 0, time: f32 = 0, palette := PALETTE_DEFAULT) {
 	free_all(context.temp_allocator)
 }
 
-// A picture of the window, written where you asked for it.
+// The canvas stretched over whatever is being drawn into (the window, or a
+// texture of its size for a shot), through the palette.
+@(private = "file")
+show_canvas :: proc(shake, time: f32, palette: Palette) {
+	rl.ClearBackground(rl.BLACK)
+	v := viewport()
+	src := rl.Rectangle{0, 0, f32(WIDTH), -f32(HEIGHT)} // negative: render textures are stored upside down
+	dst := rl.Rectangle{v.at.x, v.at.y, v.size.x, v.size.y}
+	if shake > 0 {
+		wobble := min(shake, 0.5) * v.scale * 6
+		dst.x += math.sin(time * 97) * wobble
+		dst.y += math.cos(time * 83) * wobble
+	}
+	screen_pass_begin(palette)
+	rl.DrawTexturePro(target.texture, src, dst, {0, 0}, 0, rl.WHITE)
+	screen_pass_end()
+}
+
+// Where the next frame drawn is also to be written ("" for nowhere): --shot.
+//
+// The frame is drawn once more into a texture and saved from that, never read
+// back from the window: a window's pixels are not promised to anybody once it
+// has been swapped, or while it is hidden, and a hidden shot read from it came
+// out wholly black now and then on a busy machine.
+@(private)
+shot_due: string
+
+// A texture of the window's size, written where you asked for it.
 //
 // raylib's own TakeScreenshot glues the working directory onto whatever it is
 // handed, so an absolute path becomes ~/project//tmp/shot.png and the
-// write fails with a warning in a log nobody reads. Grabbing the frame and
-// exporting it ourselves honours the path as typed.
-save_screenshot :: proc(path: string) -> bool {
-	img := rl.LoadImageFromScreen()
+// write fails with a warning in a log nobody reads. Exporting the frame
+// ourselves honours the path as typed.
+@(private = "file")
+save_shot :: proc(shot: rl.RenderTexture2D, path: string) -> bool {
+	img := rl.LoadImageFromTexture(shot.texture)
 	defer rl.UnloadImage(img)
+	rl.ImageFlipVertical(&img)
+	rl.ImageFormat(&img, .UNCOMPRESSED_R8G8B8A8)
+	// A window has nothing behind it: what blending left in a texture's alpha
+	// is not see-through.
+	px := ([^]rl.Color)(img.data)
+	if px != nil do for i in 0 ..< int(img.width) * int(img.height) do px[i].a = 255
 	ok := rl.ExportImage(img, strings.clone_to_cstring(path, context.temp_allocator))
 	if !ok do fmt.eprintfln("could not write %v", path)
 	return bool(ok)

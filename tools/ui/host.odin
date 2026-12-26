@@ -6,6 +6,7 @@ import "core:strconv"
 import "core:strings"
 import ne "../.."
 import rl "vendor:raylib"
+import "vendor:raylib/rlgl"
 
 // The window an editor runs in.
 //
@@ -104,21 +105,18 @@ run :: proc(w: Window, app: rawptr, frame: Frame_Proc, close: Close_Proc = nil) 
 		rl.ClearBackground(BG)
 		running := frame(app, &status)
 		leave_draw(n)
+		// Pictures are taken before the swap: after it, what the window holds
+		// is not promised to anybody, and a hidden one can read back black.
+		last := scripted && (replay_quit() || n >= stop_at) || !scripted && w.shot != "" && n >= shot_at
+		if running {
+			if scripted do for path in replay_shots() do save_screenshot(path)
+			if last && w.shot != "" do save_screenshot(w.shot)
+		}
 		rl.EndDrawing()
 		free_all(context.temp_allocator)
-		if !running do break
+		if !running || last do break
 
-		if scripted {
-			for path in replay_shots() do save_screenshot(path)
-			if replay_quit() || n >= stop_at {
-				if w.shot != "" do save_screenshot(w.shot)
-				break
-			}
-		} else {
-			if w.shot != "" && n >= shot_at {
-				save_screenshot(w.shot)
-				break
-			}
+		if !scripted {
 			// Hidden and with no shot to take, nobody is there to close it.
 			if ne.hidden() && w.shot == "" && n >= shot_at do break
 		}
@@ -132,6 +130,7 @@ run :: proc(w: Window, app: rawptr, frame: Frame_Proc, close: Close_Proc = nil) 
 // it ourselves honours the path as typed, which is what `--shot /tmp/x.png`
 // plainly means.
 save_screenshot :: proc(path: string) -> bool {
+	rlgl.DrawRenderBatchActive() // what the frame has drawn so far, onto the window
 	img := rl.LoadImageFromScreen()
 	defer rl.UnloadImage(img)
 	ok := rl.ExportImage(img, strings.clone_to_cstring(path, context.temp_allocator))
