@@ -332,8 +332,8 @@ show_canvas :: proc(shake, time: f32, palette: Palette) {
 //
 // The frame is drawn once more into a texture and saved from that, never read
 // back from the window: a window's pixels are not promised to anybody once it
-// has been swapped, or while it is hidden, and a hidden shot read from it came
-// out wholly black now and then on a busy machine.
+// has been swapped, and a hidden shot read from it came out wholly black now
+// and then on a busy machine.
 @(private)
 shot_due: string
 
