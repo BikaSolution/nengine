@@ -434,6 +434,35 @@ the_screen_takes_the_rooms_palette_for_its_light :: proc(t: ^testing.T) {
 	w.overlay.palette = "shot"
 	testing.expect_value(t, said(&w), "overlay: shot")
 	w.overlay = {}
+	// A death's picture brings its own while the box is up, not before it, and
+	// one that names none leaves the room's.
+	rooms := strings.clone(said(&w), context.temp_allocator)
+	w.death.portrait.own_palette = "shot"
+	testing.expect_value(t, said(&w), rooms)
+	w.death_box = true
+	testing.expect_value(t, said(&w), "death box: shot")
+	w.overlay = {draw = proc(w: ^World) {}, palette = "default_nowhere"} // over the box: its own wins
+	testing.expect(t, strings.contains(said(&w), "overlay"))
+	w.overlay = {}
+	over := Announcement{name = "news", palette = "shot"}
+	w.announcing = &over // over it too
+	testing.expect_value(t, said(&w), "announcement news: shot")
+	w.announcing = nil
+	// Not in a ride, nor on a card: neither draws the box.
+	owls := []Host{{name = "owl"}}
+	w.hosts = owls
+	w.ride = {phase = .Riding, cam_room = 0}
+	testing.expect(t, strings.has_prefix(said(&w), "ride:"))
+	w.ride, w.hosts = {}, nil
+	later := []Talk_Line{{text = "Later.", card = true}}
+	card := Conversation{lines = later, running = true}
+	w.talk = &card
+	testing.expect(t, strings.has_prefix(said(&w), "card"))
+	w.talk = nil
+	testing.expect_value(t, said(&w), "death box: shot")
+	w.death.portrait.own_palette = ""
+	testing.expect_value(t, said(&w), rooms)
+	w.death_box = false
 
 	// The game may choose for itself, and hand the rest to the rule.
 	w.screen_palette = proc(w: ^World, say: ^strings.Builder) -> (Palette, Light) {

@@ -61,6 +61,9 @@ import rl "vendor:raylib"
 // slots. `palette_map_tones` builds one from a few tones and a sensitivity.
 // A host with a palette may carry a map as well, a small one: the few slots the
 // animal cannot tell apart are folded first, and the palette shows what is left.
+// A glance into a picture that was painted as the host sees it, rather than into
+// a room everybody sees, says `unfolded`, and is shown in the slots it was
+// painted in. People, and a room picture with `people=true`, keep their fold.
 //
 // People in a host's view can have a fold of their own (`Host.people`), because
 // what tells one person from another is often what an animal cannot see. The
@@ -98,6 +101,7 @@ Glance :: struct {
 	line:   string,  // said the first time this glance comes round in a ride
 	zoom:   f32,     // 0: the host's own
 	palette: string, // its own palette, found as the host's is; "": the host's (a host with a map has none)
+	unfolded: bool,  // `room` is a picture painted as this host sees it: the host's slot map is left off
 	leaves: bool,    // when it is over, the ride is over
 	only:   string,  // a condition: a glance that is false is skipped, so a
 	                 // loop can look into tent three only while somebody is in it
@@ -292,9 +296,10 @@ lightness :: proc(c: rl.Color) -> f32 {
 // The map a host actually uses: its own, or the identity if it gave none. A
 // host with a palette of its own may carry a small map too (the slots it
 // cannot tell apart are folded first; the palette then shows what is left).
+// A glance at a picture painted as the host sees it (`unfolded`) has none.
 @(private)
-host_map :: proc(h: ^Host) -> Palette_Map {
-	if h.colours == {} do return palette_map_same()
+host_map :: proc(h: ^Host, g: ^Glance = nil) -> Palette_Map {
+	if h.colours == {} || (g != nil && g.unfolded) do return palette_map_same()
 	return h.colours
 }
 
@@ -575,7 +580,7 @@ draw_ride_canvas :: proc(w: ^World) {
 		greys := palette_map_tones({0, 8, 7, 15})
 		draw_mapped(ride_world_tex, greys, grey)
 	}
-	if shown > 0 do draw_mapped(ride_view_tex, host_map(h), shown)
+	if shown > 0 do draw_mapped(ride_view_tex, host_map(h, ride_seen_glance(w)), shown)
 	// A host with a palette of its own, half way over: its pixels, the ones
 	// the dither above just drew, are shown in its palette and the rest in
 	// her room's (screen_palette_rule gives hers until the handover is done).

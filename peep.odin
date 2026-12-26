@@ -133,7 +133,7 @@ Peep_Window :: struct {
 	passer:    string, // who walks past outside ("": nobody)...
 	passer_at: int,    // ...at which line
 	blind_at:  string, // a condition that overrides the aperture's own blind
-	shot:      ^Sprite, // optional painted far half (M3)
+	shot:      ^Sprite, // optional painted far half (M3); one as wide as the screen is the whole close-up, both sides of it
 	near:      ^Lit_Sprite, // optional painted near half for this window only: her side of it, by her light
 	near_who:  ^Speaker, // who talks on her side of it (the player, to herself): never faceless
 	cost:      int,    // ticks, spent once when it plays
@@ -334,7 +334,8 @@ do_peep :: proc(w: ^World, o: ^Object) {
 // While a window plays, the screen is two halves: her side of the aperture
 // on the left (`near`, a 160x200 picture), and on the right the far room in
 // its own light, as it is now, with whoever its `when=` lines put there,
-// through the kind's frame. A window may paint its far half instead (`shot`).
+// through the kind's frame. A window may paint its far half instead (`shot`),
+// or, with a picture as wide as the screen, the whole of it.
 // Heard and not seen, the far half is shapes, and the frame is the kind's
 // blind one. A missing picture is a band, never a crash.
 
@@ -342,6 +343,7 @@ do_peep :: proc(w: ^World, o: ^Object) {
 Peep_View :: struct {
 	near:     Sprite, // her side; a zero Sprite is a band
 	far_shot: Sprite, // a painted far half, drawn instead of the room
+	whole:    bool,   // `far_shot` is as wide as the screen: one picture of both sides, with no near half, frame or seam
 	far_room: int,    // the room on the far side; -1 for none
 	dress:    string, // the flag it is worn by, or ""
 	light:    Light,  // the far room's own light
@@ -360,6 +362,7 @@ peep_view :: proc(w: ^World) -> (v: Peep_View, ok: bool) {
 	near := win.near^ if win.near != nil else o.peep.near_art
 	v.near = near.by[room_light(w, current_scene(w))]
 	if win.shot != nil do v.far_shot = win.shot^
+	v.whole = peep_shot_whole(v.far_shot, WIDTH)
 	v.far_room = o.peep.into_at if o.peep.into != "" else -1
 	if v.far_room >= len(w.scenes) do v.far_room = -1
 	v.dress = peep_dress_flag(o.peep)
@@ -369,6 +372,12 @@ peep_view :: proc(w: ^World) -> (v: Peep_View, ok: bool) {
 	seen := v.faces || v.far_shot.texture.id != 0
 	v.frame = o.peep.frame_art if seen && o.peep.frame_art.texture.id != 0 else o.peep.blind_art
 	return v, true
+}
+
+// Whether a window's picture is the whole close-up, on a canvas this wide.
+@(private)
+peep_shot_whole :: proc(shot: Sprite, width: i32) -> bool {
+	return shot.texture.id != 0 && shot.frame_w >= width
 }
 
 // The flat band a missing half is drawn as.
@@ -381,6 +390,13 @@ draw_peep :: proc(w: ^World) -> bool {
 	if !ok do return false
 	band := room_height(current_scene(w))
 	half := f32(WIDTH) / 2
+
+	// One picture over the whole screen has its own two sides.
+	if v.whole {
+		draw_sprite(v.far_shot, shot_frame(v.far_shot, 0, w.time), {half, band})
+		rl.DrawRectangle(0, i32(band), WIDTH, HEIGHT - i32(band), rl.BLACK)
+		return true
+	}
 
 	// Her side.
 	if v.near.texture.id != 0 {

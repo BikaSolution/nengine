@@ -262,6 +262,8 @@ Two helpers for animating one:
 - **`just_passed(t, last, moment)`** fires exactly once as that moment goes by, for timing sounds.
 - **`shake(w, seconds)`** shakes the screen.
 
+A portrait whose `.sprite` names a palette (`palette <name>`) brings it: while the box is up, the box and the dimmed room behind it are shown in that palette (Palettes has the order). A ride and a conversation's card draw no box, so end them before `die`.
+
 In the box, the arrow keys move between buttons, Enter picks, and R and Q are shortcuts. The mouse works too. Restart and Quit only set `w.restart` or `w.quit`; the game acts on them in its main loop. Restart means calling `clear_world` and building the scenes again. Restore is greyed out until there's saving.
 
 **A death can name its restore point** (`restore = "the stile"`): the box's
@@ -685,7 +687,11 @@ plays is leaving quietly: what was heard is kept, nobody catches her.
 While it plays the screen is a split close-up: her side on the left, the far
 room on the right in its own light and dressing, as it is now, through the
 frame; or the window's painted `shot`, which always wears the plain frame (it
-is the picture the window is meant to be seen as). Heard and not seen, the
+is the picture the window is meant to be seen as). A `shot` as wide as the
+canvas is the whole close-up, both sides of the aperture in one
+painting: no near half, no frame, no seam. It is one painting for every light,
+where a near half has one for each, so give it to a window whose hours stay
+inside one. Heard and not seen, the
 room itself is shapes, the frame is the blind one, and the speakers are their
 `Speaker.unseen` ("a man", "a woman"; "a voice" if unset) with no faces. A
 missing picture is a band. A window's `near_who` is whoever speaks on her side
@@ -1751,13 +1757,14 @@ a game sets the sixteen for each screen. nengine does the same
 | a game's overlay (the notebook) | its `Overlay.palette`, else the screen under it |
 | an announcement | its `palette`, else its close-up's own; else the screen under it. Over a ride too |
 | a ride | a host with a palette of its own (`Host.palette`, or the glance's own, `Glance.palette`): her room until the handover is done, the host's view coming in through its palette by the mask (below), then the host's palette in the hour's light, with that light's kept slots. A host without: her room until its view first shows, then the host's room in its light |
+| the death box | its picture's own (`palette <name>` in its `.sprite`), for the dimmed room behind it too (an announcement over the box still wins; a ride draws no box, so end one before `die`); else the screen under it |
 | a peep's close-up | its aperture's `palette=<name>`, found by the far room's light as a host's is; else its painted far half's own; either with that light's kept slots; else the far room's in the far room's light, if that names one; else the room she stands in |
 | a conversation's close-up | the picture's own (`palette <name>` in its `.sprite`), else the default with the hour's kept slots |
 | a cutscene | its `palette=<name>` on the `cut` line; else over a painted shot the shot's own or the default (with the hour's kept slots), over the room the room's |
 | a conversation's card | the default, with the hour's kept slots |
 | the title | `Menu.palettes`: before its dusk is half way, and after; over layers that dissolve, the first with the turned pixels in the second (below) until every pixel has turned |
 | a logo | its picture's own, faded through `palette_faded`; else the default, faded by alpha under the card's own sixteen and through `palette_faded` under any other (`splash_fades_through`) |
-| saves, the menu bar, the death box | the room's: they are over it |
+| saves, the menu bar | the room's: they are over it |
 
 The people's tint, a host's map and a host's fold for people (`Palette_Map`,
 slot to slot) are drawn into the canvas before the pass, as they always were.
@@ -1897,7 +1904,7 @@ slot one light keeps is an ordinary slot in another.
   (`named_screen`).
 - **Not checked by light**, held only to some light's set at load: a cut's
   `palette=`, an announcement's, an overlay's, the title's two, and the own
-  palette of a close-up or cut shot with no light in its name. Those show
+  palette of a close-up, a cut shot or a death's picture with no light in its name. Those show
   their own pair whatever the hour: give such a picture a painting (or a
   palette) for each light it is seen in, or accept its pair.
 - **A kept slot is paint too.** A picture shown in one light only may use
@@ -2635,6 +2642,12 @@ w.hosts = HOSTS[:] // ne.Host{name = "stoat", from = 20*60, until = 28*60, camer
   under the boxes. Beside a palette it is small, the identity with an entry or
   two changed: `m := palette_map_same(); m[8] = 9` shows whatever a room paints
   dark grey in the light blue slot's colour. The load takes the two together.
+  A glance into a picture painted as the host sees it, and not into a room
+  everybody sees, says `unfolded = true` and is shown without the map: every
+  slot stays as it was painted. The fold for people, below, still holds there.
+  It belongs to the picture, as a glance's palette belongs to a room: two
+  glances into one room that disagree change maps while the camera eases
+  between them.
 - **Or through a map alone, the older way,** for a host with no palette. A map
   written by hand names the sixteen: `palette_map_of({...})`.
   `palette_map_tones({1, 8, 7, 15}, 1.4)` is a near-monochrome eye that sees
@@ -2651,7 +2664,7 @@ w.hosts = HOSTS[:] // ne.Host{name = "stoat", from = 20*60, until = 28*60, camer
   can leave out what it does only to people nobody painted for the hour. nil
   folds nobody, and people then take the game's tint. In the host's view only:
   not her own eyes, a peep, or the handover's own room. The host's `colours`
-  still go over the whole view afterwards. In the harness, `!ride` ends
+  still go over the whole view afterwards, but for an `unfolded` glance. In the harness, `!ride` ends
   `folds a, b` with the marked pictures in the view.
 - **A glance can have a condition and an action.** `only=` skips it while false
   — the stoat looks into tent three only while somebody is in it — and
